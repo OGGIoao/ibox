@@ -10,7 +10,7 @@
 - [R3 后续修正](docs/research/2026-11-29-ai-intent-pilot.md#后续修正离线验证完成真实复测待确认)已完成提示、任务标记和讲解范围的修正，17 项离线检查通过，第二轮 20 条人工样本与请求已准备好；模型效果尚未复测。第一轮 20/20 次额度已用完，原始证据保留。生成式 AI 尚未接入安装版。
 - 搜索首名不再自动记为正确说法，既有记录保留；明确的内置任务不使用旧的错误关联，搜索候选也不会直接执行。更广泛白话理解仍按 R3 验证，本轮模型调用为 0。
 - 仓库分工与旧工具归档已整理，验证见[本阶段记录](docs/02-progress/milestone-M2.3-diy-feedback.md#2026-11-25-仓库整理)。
-- 正在按老李要求同步 0.3.11 的源码、说明、测试及 AI 评测材料，见[本次同步记录](docs/02-progress/milestone-M2.3-diy-feedback.md#2026-11-29-0311-源码同步)。便携 ZIP 仍是本机验收产物，尚未公开发布二进制。
+- 0.3.11 的源码、说明、测试及 AI 评测材料已推送为 [`8322230`](https://github.com/OGGIoao/ibox/commit/8322230d15b1f25cc8c5bd9a8520e6a3b8cbd3b3)，Windows、macOS 与 Ubuntu 线上 CI 全部通过，见[本次同步记录](docs/02-progress/milestone-M2.3-diy-feedback.md#2026-11-29-0311-源码同步)。便携 ZIP 仍是本机验收产物，尚未公开发布二进制。
 - 当前讨论见[终端伴侣规划](docs/ideas/cli-companion-plan.md)，补充统一任务卡、白话语义检索、参数交互、Windows 优先及学生实验场景；[命令足迹](docs/ideas/agent-command-trace.md)继续作为后续候选。范围与顺序待确认，当前阶段仍为 M2.3 Review。
 - [公开体验顺序已确认](docs/ideas/cli-companion-plan.md#2026-11-29-公开定位与启动门槛顺序已确认)：先降低打开门槛，再观察新人，最后决定整个产品是否需要窗口入口。便携包已提供；文件属性窗复用现有 WinForms，未引入新窗口框架。
 - 已授权的 [R1 检索评测](docs/research/2026-11-25-semantic-pilot.md)已完成基础、语义空闲、受控 CPU 训练并发及服务失联测量，GPU 训练未覆盖；静默基础检索与否定误推仍待修正。便携环境保留在 E 盘，评测服务已停止。
