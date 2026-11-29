@@ -10,7 +10,7 @@
 | iBox 与数字文明怎么分工 | [仓库分工](repository-roles.md) |
 | 眼下在做什么 | [NOW](../NOW.md) |
 
-产品与阶段候选见[终端伴侣规划](ideas/cli-companion-plan.md)，[命令足迹](ideas/agent-command-trace.md)保存 Agent 记录的专项设计。正式产品范围仍待确认，独立评测与接入原型见下方。
+后续产品与阶段候选见[终端伴侣规划](ideas/cli-companion-plan.md)，[命令足迹](ideas/agent-command-trace.md)保存 Agent 记录的专项设计。后续扩展范围仍待确认，独立评测与接入原型见下方。
 
 [R1 白话检索评测](research/2026-11-25-semantic-pilot.md)记录已授权的评测任务、运行环境与实际证据，区别于产品功能的实现状态。
 

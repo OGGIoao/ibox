@@ -7,7 +7,7 @@
 ## 正在做什么
 
 - 仓库分工与旧工具归档已整理，验证见[本阶段记录](docs/02-progress/milestone-M2.3-diy-feedback.md#2026-11-25-仓库整理)。
-- iBox 0.3.8 已安装到本机：端口查询并入「白话查命令 → 网络与端口」，一级列表不再单列。首页示例已改成磁盘空间和内存占用，README 已精简；按老李最新授权准备本轮[公开同步](docs/02-progress/milestone-M2.3-diy-feedback.md#2026-11-29-首页示例与公开同步)。32 项回归、56 张命令卡、12 项原型测试通过，端口归并的实际交互见[本轮记录](docs/02-progress/milestone-M2.3-diy-feedback.md#2026-11-29-端口入口归并)。
+- iBox 0.3.8 已安装到本机并同步 GitHub `main`：端口查询并入「白话查命令 → 网络与端口」，一级列表不再单列。首页改用磁盘空间和内存占用的例子，README 已精简；32 项产品回归、56 张命令卡、12 项原型测试及三平台 CI 通过。[公开同步与证据](docs/02-progress/milestone-M2.3-diy-feedback.md#2026-11-29-首页示例与公开同步)和[端口归并的实际交互](docs/02-progress/milestone-M2.3-diy-feedback.md#2026-11-29-端口入口归并)已记录。
 - 当前讨论见[终端伴侣规划](docs/ideas/cli-companion-plan.md)，补充统一任务卡、白话语义检索、参数交互、Windows 优先及学生实验场景；[命令足迹](docs/ideas/agent-command-trace.md)继续作为后续候选。范围与顺序待确认，当前阶段仍为 M2.3 Review。
 - 已授权的 [R1 检索评测](docs/research/2026-11-25-semantic-pilot.md)已完成基础、语义空闲、受控 CPU 训练并发及服务失联测量，GPU 训练未覆盖；静默基础检索与否定误推仍待修正。便携环境保留在 E 盘，评测服务已停止。
 - [R2 Codex 原型](docs/research/2026-11-25-codex-trace-prototype.md)已通过模拟验证。2026-11-29 复查：数字文明项目配置仍在，真实事件仍为 0，需定位客户端加载与事件触发问题。老李此前已回复在客户端审阅信任；不重复申请安装或信任。[体验入口](integrations/codex/README.md)与正式 iBox 菜单独立。
