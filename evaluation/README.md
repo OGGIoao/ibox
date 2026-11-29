@@ -1,6 +1,25 @@
-# 白话检索评测
+# AI 与白话检索评测
 
 这些脚本用于研究检索效果，未接入产品菜单，也不执行命令卡里的任何命令。样本由人工编写，不能当作真实用户准确率。产品卡库与真实用户历史保持原样。
+
+## 真实 AI 小样本试验（R3）
+
+[研究记录与结果](../docs/research/2026-11-29-ai-intent-pilot.md)保存授权、边界、测量和源码阅读入口。[20 条人工样本](ai-intent-pilot.json)包括 16 条任务理解与 4 组演示结果；[试验入口](run_ai_intent_pilot.py)只通过已有 Anthropic 兼容接口发送这些样本，不调用产品执行器。
+
+每次请求前先把次数写入指定目录，失败与中断都占额度，同一批最多 20 次且不自动重试；缺配置、接口失败、无效回答均明确记录，不回退关键词。固定模型、样本与提示词摘要，续跑不能更换它们。密钥只从环境读取，不保存接口地址或请求头；拒绝带凭据的 URL、远程明文 HTTP 和重定向。
+
+本轮有费用的真实测试已获单独授权；重新开一批测试不自动继承本轮额度。原始请求、回答、耗时和接口报告的用量保存在 `build/ai-intent-pilot-2026-11-29/`，不随代码提交。以下命令只重算已有报告与运行模拟测试，**不会调用模型**：
+
+```powershell
+python evaluation/run_ai_intent_pilot.py --summarize --output-dir build/ai-intent-pilot-2026-11-29
+python -m unittest discover -s evaluation -p test_ai_intent_pilot.py -v
+```
+
+程序检查任务、参数与结构化事实，中文解释还需人工核对；不能用 JSON 合法代替“说对了”。[本轮测量摘要](results/2026-11-29-ai-intent-summary.json)保留实际失败和人工审核。正式 iBox 安装版仍未接入此模型接口。
+
+[后续修正与复测准备](../docs/research/2026-11-29-ai-intent-pilot.md#后续修正离线验证完成真实复测待确认)保留单独的[20 条样本](ai-intent-followup.json)，用 `--suite followup` 选择。新的任务说明按当前任务隔离，支持携带固定演示前文，输出校验会拒绝丢失任务、夹带旧参数、截断响应与返回模型名称不一致。17 项离线检查通过；真实复测尚未进行，不能沿用已用尽的上一批额度。新提示不能续写第一轮目录，原测量成绩保持原样。
+
+## 本地检索试验（R1）
 
 - [试验样本](plain-language-pilot.json)：84 条有期望任务的输入、10 条需澄清输入、10 条未支持输入。
 - [检索评测](run_search_pilot.py)：只用 Python 标准库，记录候选、实际语义使用状态和延迟。
@@ -34,4 +53,4 @@ python evaluation/run_search_pilot.py --mode semantic --phase idle --model bge-m
 
 训练并发需先启动并说明实际负载，再用 `--phase training --workload "负载说明"`。只填写这个参数不能证明正在训练；脚本保留描述和 GPU 快照，具体证据需另附。服务失联测量不会主动关闭用户的模型服务，发现服务仍可连接会拒绝该状态标记。
 
-脚本不包含云端模型请求，只有回环地址可用。云端接入、计费与部署需要另行决定。未经测量的 GPU 训练并发不应从 CPU 结果外推。
+R1 的 `run_search_pilot.py` 不包含云端模型请求，只有回环地址可用。R3 的云端调用单独按上方授权边界处理。未经测量的 GPU 训练并发不应从 CPU 结果外推。

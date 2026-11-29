@@ -18,9 +18,198 @@ from ibox import __version__, cards as cardlib, search, state, ui
 from ibox.env import (
     PLATFORMS, PLATFORM_LABEL, config_dir, current_platform, ensure_utf8_stdio, open_output_dir,
     query_tcp_listeners, root_records_dir, run_bundled_tool, set_root_records_dir,
+    readonly_command, run_readonly_query,
+    QUERY_DETAILS, REFERENCE_REASONS, pick_query_path, bundled_tool_command,
 )
 
 SUBCOMMANDS = ("how", "learn", "card", "port")
+
+_READONLY_TASKS = {
+    "hw-overview": ("查看电脑的基本配置", "读取型号、处理器、内存容量和系统。",
+                    "处理器负责执行程序；内存是程序使用的临时工作空间。GiB 是容量单位。这些配置不能单独判断电脑是否卡顿。"),
+    "memory": ("查看当前内存占用", "读取内存总量、当前可用量和使用比例。",
+               "内存是程序使用的临时工作空间，GiB 是容量单位。这是当前这一刻的记录，不能只凭一次查询判断卡顿原因。"),
+    "top-procs": ("查看哪些程序最占内存", "按当前内存占用列出前 8 个程序。",
+                  "MiB 是容量单位；进程编号是 Windows 给这次运行分配的编号。占用大不代表程序有故障，也不会自动结束它。"),
+    "disk-free": ("查看磁盘剩余空间", "读取磁盘已用与可用容量。",
+                  "磁盘保存文件；盘符是 C、D 等字母编号。GiB 是容量单位，1 GiB 为 1024×1024×1024 字节。"),
+    "port-owner": ("查看端口占用", "读取指定编号上正在等候 TCP 连接的程序。",
+                   "端口号是程序接收连接时用的编号；TCP 是一种网络连接方式。监听地址是等候连接的位置，进程编号是本次运行的编号。未发现监听不代表其他连接方式也空闲。"),
+}
+
+_READONLY_HELP = {
+    "hw-overview": "前三次 Get-CimInstance 分别读取电脑型号、处理器和系统。后面的对象整理中文字段；除以 1GB 并四舍五入，将内存换算为 GiB；Format-List 逐项显示。",
+    "memory": "Get-CimInstance 读取系统的内存数据。乘以 1KB 转成字节，再换算总量、可用量、已用量与比例；Format-List 逐项显示。",
+    "top-procs": "Get-Process 读取正在运行的程序。WorkingSet64 是当前占用的物理内存字节数；Sort-Object 从大到小排序，Select-Object 取前 8 项并换算为 MiB；Format-Table 显示表格。",
+    "disk-free": "Get-PSDrive 读取磁盘空间；如果指定盘符，只读取那一个磁盘。ForEach-Object 逐个整理磁盘，除以 1GB 换算为 GiB；未读到数据时直接说明，最后显示表格。",
+    "port-owner": "第一行 port 是本次明确的端口号。Get-NetTCPConnection 只找正在等候连接的记录；Get-Process 查对应程序，整理地址和运行编号。没找到监听与查询失败分别处理，不会结束程序。",
+}
+
+
+def _local_query_task(question):
+    """Conservative routing for built-in read tasks, never for arbitrary shell text."""
+    text = question.lower().strip()
+    if re.search(r"[;&|`$<>\r\n]", text):
+        return None
+    for action in re.finditer(r"删除|清理|释放|结束|杀掉|卸载|安装|禁用|重启|关闭|停止|格式化|修改", text):
+        if not re.search(r"(?:不要|别|不用|不必|禁止).{0,2}$", text[max(0, action.start()-6):action.start()]):
+            return None
+    candidates = []
+    hardware = bool(re.search(r"(?:电脑|计算机|机器|笔记本|整机).*(?:配置|参数|型号)|硬件信息|硬件配置|系统报告", text))
+    if hardware:
+        candidates.append(("hw-overview", {}))
+    if "内存" in text and re.search(r"占|用了|使用|用量|剩|可用|够|查|看|吃", text) and (
+        not hardware or re.search(r"占|用了|使用|用量|剩|可用", text)
+    ):
+        task = "top-procs" if re.search(r"哪[个些].*(?:程序|进程)|(?:程序|进程).*最|谁.*(?:占|吃)", text) else "memory"
+        candidates.append((task, {}))
+    if re.search(r"磁盘|硬盘|[a-z]\s*[:：]?\s*盘", text) and re.search(r"剩|空间|容量|可用", text):
+        drives = re.findall(r"([a-z])\s*[:：]?\s*盘|\b([a-z]):", text)
+        drives = list(dict.fromkeys((a or b).upper() for a, b in drives))
+        if len(drives) > 1:
+            return None
+        candidates.append(("disk-free", {"drive": drives[0] if drives else None}))
+    port_value = _port_question_value(question)
+    if "端口" in text or (port_value and not text.isdecimal()):
+        candidates.append(("port-owner", {"port": int(port_value) if port_value else None}))
+    if candidates:
+        return candidates[0] if len(candidates) == 1 else None
+    # Exact built-in titles/aliases can go straight to their fixed query. A fuzzy
+    # search result still waits for the user to select its query action.
+    for path in sorted(cardlib.BUILTIN_DIR.glob("*.md")):
+        for card in cardlib.parse(path.read_text(encoding="utf-8")):
+            if card.id in QUERY_DETAILS and text in {card.id, card.title.lower(), *card.aliases}:
+                return card.id, {}
+    return None
+
+
+def _collect_query_parameters(task, params):
+    params = dict(params)
+    for field in QUERY_DETAILS[task][0]:
+        if field == "port":
+            while params.get("port") is None or not 1 <= params["port"] <= 65535:
+                ui.show_port_help()
+                value = input("这次要查哪个端口号？回车取消 > ").strip()
+                if not value:
+                    return None
+                try:
+                    params["port"] = _parse_guided_port(value)
+                except argparse.ArgumentTypeError:
+                    print("请填写 1 到 65535 的编号，或粘贴带端口的本机地址。")
+        elif field in ("file", "folder", "repo"):
+            while not params.get("path"):
+                noun = "文件" if field == "file" else ("Git 仓库文件夹" if field == "repo" else "文件夹")
+                value = input("选择" + noun + "：输入 s 打开选择窗口，或粘贴路径；回车取消 > ").strip()
+                if not value:
+                    return None
+                if value.lower() == "s":
+                    value = pick_query_path(folder=field != "file")
+                    if not value:
+                        return None
+                chosen = Path(value.strip('"')).expanduser()
+                if not (chosen.is_file() if field == "file" else chosen.is_dir()):
+                    print("没有找到这个" + noun + "，请重新选择。")
+                    continue
+                params["path"] = str(chosen.resolve())
+        else:
+            key = "pattern" if field == "pattern" else "name"
+            while not params.get(key):
+                prompt = {"pattern": "文件名或类型，例如 *.pdf（全部 PDF）", "name": "命令名，例如 python 或 Get-ChildItem", "model": "本机已有的模型名，例如 bge-m3"}[field]
+                value = input(prompt + "；回车取消 > ").strip()
+                if not value:
+                    return None
+                if field != "pattern" and not re.fullmatch(r"[\w][\w.\-:/]*", value):
+                    print("只填写一个名称，不带额外参数。")
+                    continue
+                if any(ch in value for ch in "\x00\r\n"):
+                    print("输入不能包含换行或空字符。")
+                    continue
+                params[key] = value
+    return params
+
+
+def _query_info(task):
+    if task in _READONLY_TASKS:
+        return _READONLY_TASKS[task]
+    card = next(c for p in sorted(cardlib.BUILTIN_DIR.glob("*.md"))
+                for c in cardlib.parse(p.read_text(encoding="utf-8")) if c.id == task)
+    title = {"services": "查看后台服务状态", "git-branch": "查看 Git 分支", "git-stash": "查看 Git 暂存记录", "git-clone": "查看 Git 远程地址", "download-mark": "查看下载来源标记"}.get(task, card.title)
+    return title, "执行本次受支持的查看操作。", QUERY_DETAILS[task][1]
+
+
+def _run_local_task(task, params, preview_only=False, navigate=False):
+    params = _collect_query_parameters(task, params)
+    if params is None:
+        print("已取消，本次没有运行查询。")
+        return "q"
+    title, purpose, explanation = _query_info(task)
+    while True:
+        command = readonly_command(task, **params)
+        ui.show_query_command(title, purpose, command, running=not preview_only)
+        if preview_only:
+            print("按你的要求，本次只展示命令，没有运行。")
+        else:
+            try:
+                output = run_readonly_query(task, **params)
+            except RuntimeError as exc:
+                print("\n这次查询没有成功。" + str(exc))
+            else:
+                ui.show_query_result(output, explanation)
+        while True:
+            print(ui.DIM + " c 复制完整命令  r 重查  d 命令说明  q 返回" + ui.R)
+            if QUERY_DETAILS[task][0]:
+                print(ui.DIM + " e 更换参数" + ui.R)
+            if navigate:
+                print(ui.DIM + " n/p 换卡  b/f 回退/前进  t 换平台  / 重搜" + ui.R)
+            key = ui.read_key()
+            if key in (None, "q", "Q", "esc", "\r", "\n"):
+                return "q"
+            if navigate and key in ("n", "p", "b", "f", "t", "/", "right", "left", "up", "down", "j", "k"):
+                return key
+            if key == "c":
+                ui.copy_command(command)
+            elif key == "d":
+                print("前两行让中文正确显示，并在查询报错时停下。")
+                print(_READONLY_HELP.get(task, QUERY_DETAILS[task][1]))
+                if task not in _READONLY_HELP:
+                    print("queryPath 是本次选择的位置，queryName 是名称；读取后整理成清单，不会执行你输入的代码。")
+            elif key == "e" and QUERY_DETAILS[task][0]:
+                changed = _collect_query_parameters(task, {})
+                if changed is not None:
+                    params = changed
+                    break
+            elif key == "r":
+                if preview_only:
+                    print("本次是只看命令模式；重新输入查询问题后才会自动运行。")
+                else:
+                    break
+
+
+def _auto_local_query(question, platform):
+    if platform != "win" or current_platform() != "win" or not sys.stdin.isatty() or not sys.stdout.isatty():
+        return False
+    selected = _local_query_task(question)
+    if selected is None:
+        return False
+    task, params = selected
+    preview_only = bool(re.search(r"只看命令|只要命令|不要执行|别执行|不运行|不要运行|怎么写|命令用法", question))
+    _run_local_task(task, params, preview_only=preview_only)
+    return True
+
+
+def _run_card_query(task, ctx, navigate=False):
+    params = {}
+    selected = _local_query_task(ctx.get("query", ""))
+    if selected and selected[0] == task:
+        params = selected[1]
+    return _run_local_task(task, params, navigate=navigate)
+
+
+def _query_card(card, platform, ctx):
+    if (platform == "win" and current_platform() == "win" and card.id in QUERY_DETAILS
+            and sys.stdin.isatty() and sys.stdout.isatty() and ctx.get("automatic_cards", True)):
+        return _run_card_query(card.id, ctx, navigate=True)
+    return None
 
 GUIDE = """ibox %s · 本机排障与命令卡（当前命令卡平台为 %s）
 
@@ -45,19 +234,20 @@ def _context(platform, use_semantic=True):
     ctx = {"cards": cards, "platform": platform, "semantic": use_semantic,
            "learned": state.load()["learned"], "query": ""}
     if current_platform() == "win":
-        ctx["actions"] = {("port-owner", "win"): (
-            "查本机端口", lambda: _guided_port(_port_question_value(ctx["query"])))}
+        ctx["actions"] = {(task, "win"): (
+            "查本机端口" if task == "port-owner" else "查看本机结果",
+            lambda task=task: _run_card_query(task, ctx)) for task in QUERY_DETAILS}
+    ctx["query_card"] = lambda card, platform: _query_card(card, platform, ctx)
     ctx["find_commands"] = lambda question: _find_commands(ctx, question)
     return ctx
 
 
 def _find_commands(ctx, question):
     ctx["query"] = question
+    ctx["automatic_cards"] = False
     lookup = "端口被谁占用" if _port_question_value(question) else question
     found = search.search(ctx["cards"], lookup, ctx["platform"], ctx["learned"], ctx["semantic"])
-    if found:
-        state.record_learn(question, found[0].id, search.known_words(ctx["cards"]))
-    else:
+    if not found:
         print("没找到和「%s」相关的命令。" % question)
         suggestions = search.suggest(ctx["cards"], question)
         if suggestions:
@@ -66,10 +256,13 @@ def _find_commands(ctx, question):
 
 
 def _guided_commands(question="", ctx=None):
+    if question and _auto_local_query(question, ctx["platform"] if ctx else "win"):
+        return
     ctx = ctx if ctx is not None else _context("win")
     if question:
         found = _find_commands(ctx, question)
         if found:
+            print("这条输入进入命令查阅；下面是用法示例，没有自动运行。")
             ui.browse(found, 0, ctx)
         return
     categories = cardlib.categories(ctx["cards"])
@@ -87,10 +280,14 @@ def _guided_commands(question="", ctx=None):
                 print("请输入上方显示的分类编号。")
                 continue
             category = categories[int(choice) - 1]
+            ctx["automatic_cards"] = True
             found = [card for card in ctx["cards"] if card.category == category]
         elif category := _match_category(choice, categories):
+            ctx["automatic_cards"] = True
             found = [card for card in ctx["cards"] if card.category == category]
         else:
+            if _auto_local_query(choice, ctx["platform"]):
+                continue
             found = _find_commands(ctx, choice)
         if found:
             ui.browse(found, 0, ctx)
@@ -111,6 +308,23 @@ def cmd_how(args, platform):
                 ui.opening(ctx)
         else:
             print(GUIDE % (__version__, PLATFORM_LABEL[platform]))
+        return 0
+    if args.copy and platform == "win" and current_platform() == "win":
+        selected = _local_query_task(q)
+        if selected is not None:
+            task, params = selected
+            if sys.stdin.isatty() and sys.stdout.isatty():
+                params = _collect_query_parameters(task, params)
+                if params is None:
+                    return 0
+            try:
+                command = readonly_command(task, **params)
+            except ValueError as exc:
+                print("还不能生成完整命令：" + str(exc))
+                return 2
+            ui.copy_command(command)
+            return 0
+    if not args.copy and _auto_local_query(q, platform):
         return 0
     found = _find_commands(ctx, q)
     if not found:
@@ -197,6 +411,8 @@ def _parse_port(value):
 
 
 def cmd_port(args, _platform):
+    if _auto_local_query("查端口 " + str(args.port), "win"):
+        return 0
     try:
         listeners = query_tcp_listeners(args.port)
     except RuntimeError as exc:
@@ -322,11 +538,11 @@ def _guided_root_probe():
             if len(keyword) < 2:
                 print("请至少输入两个字，再选 1 重试。")
                 continue
-            run_bundled_tool("root-probe", Keyword=keyword, RecordsDir=str(records))
+            _launch_tool("root-probe", Keyword=keyword, RecordsDir=str(records))
             return
         if choice == "2":
             print("快照会记下当时有哪些软件记录，方便与另一次对比。")
-            run_bundled_tool("root-snapshots", RecordsDir=str(records))
+            _launch_tool("root-snapshots", RecordsDir=str(records))
             return
         if choice == "3":
             print("例如 D:\\iBox。新报告和快照会放到你选的位置下的 iBox-根系记录 文件夹。")
@@ -356,7 +572,16 @@ def _guided_root_probe():
 def _guided_file_spirit():
     print(f"\n{ui.ACCENT}文件精灵{ui.R}  在打开的窗口选择一个文件。")
     cards = (config_dir() / "tools" / "file-spirit" / "cards").resolve()
-    run_bundled_tool("file-spirit", LegacyCards=str(cards))
+    _launch_tool("file-spirit", LegacyCards=str(cards))
+
+
+def _launch_tool(tool, **arguments):
+    title = {"file-spirit": "文件精灵", "root-probe": "根系探测器", "root-snapshots": "软件记录快照"}[tool]
+    command = bundled_tool_command(tool, **arguments)
+    purpose = "打开文件检查窗口，按需选择文件、对比或另存。" if tool == "file-spirit" else "读取软件记录，产物保存到你选择的记录目录。"
+    ui.show_query_command(title, purpose, command, running=False)
+    print("\n" + ui.ACCENT + "02  在打开的工具窗口或报告中查看真实结果" + ui.R)
+    run_bundled_tool(tool, **arguments)
 
 
 def _matching_tools(tools, query):
@@ -371,7 +596,7 @@ def _diagnostics_home():
     tools = {
         "/how": ("1", "白话查命令", "按用途找做法，端口归网络分类", "端口 网络 连接 监听 TCP 内存 磁盘 Git 系统 程序", _guided_commands),
         "/roots": ("2", "根系探测器", "看软件留下的记录", "卸载 自启 安装 快照 残留", _guided_root_probe),
-        "/file": ("3", "文件精灵", "看指纹、对比文件", "备份 副本 内容 校验 SHA256", _guided_file_spirit),
+        "/file": ("3", "文件精灵", "看懂文件属性、核对内容", "属性 大小 时间 隐藏 只读 指纹 备份 副本 内容 校验 SHA256", _guided_file_spirit),
     }
     shortcuts = {number: command for command, (number, _, _, _, _) in tools.items()}
     map_labels = {command: f"[{number}] {name}" for command, (number, name, _, _, _) in tools.items()}
@@ -422,7 +647,8 @@ def _diagnostics_home():
             print("请输入地图上显示的工具编号。")
             continue
         if command == "/port":
-            _guided_port(argument.strip())
+            if not _auto_local_query("查端口 " + argument.strip(), "win"):
+                _guided_port(argument.strip())
             view = return_view
         elif view == "tools" and next(_matching_tools(tools, choice), None):
             tool_query = choice

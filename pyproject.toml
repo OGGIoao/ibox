@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ibox"
-version = "0.3.8"
+version = "0.3.11"
 description = "灯下工具箱，查 Windows 本机状态，探索文件和软件的运行原理"
 readme = "README.md"
 license = { text = "MIT" }

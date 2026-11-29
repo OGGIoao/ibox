@@ -1,0 +1,250 @@
+{
+  "updated_at": "2026-11-29T11:15:06.906495+00:00",
+  "max_attempts": 20,
+  "attempts_reserved": 20,
+  "actual_dispatch_recorded": 20,
+  "remaining_ceiling": 0,
+  "model_requested": [
+    "claude-sonnet-4-6"
+  ],
+  "models_returned": [
+    "claude-sonnet-4-6"
+  ],
+  "categories": [
+    {
+      "kind": "intent",
+      "expected_cases": 16,
+      "answered": 16,
+      "automatic_checks_passed": 12
+    },
+    {
+      "kind": "explanation",
+      "expected_cases": 4,
+      "answered": 4,
+      "automatic_checks_passed": 4
+    }
+  ],
+  "failed_or_interrupted": 0,
+  "usage_totals_reported": {
+    "input_tokens": 15037,
+    "output_tokens": 3344,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0
+  },
+  "median_ms": 6984.1,
+  "min_ms": 4776.7,
+  "max_ms": 30417.8,
+  "limitations": [
+    "20 handwritten synthetic samples, not general user accuracy",
+    "model identity and tokens are provider-reported, not independently verified",
+    "no command execution or production integration",
+    "free-form explanations require manual factual review",
+    "an interrupted reservation stays counted; dispatch may be unknown"
+  ],
+  "sample_date": "2026-11-29",
+  "synthetic_only": true,
+  "session": {
+    "model_requested": "claude-sonnet-4-6",
+    "dataset_sha256": "174bee03a80eb3f7b9f9fe7c7735916bb4170c0259d50895d1d3069f2d70556a",
+    "prompts_sha256": "f54a555e71b902822f144c52ded5df00afccb2d449bc578d1adf5c0f076e7d7c",
+    "budget": 20,
+    "synthetic_only": true
+  },
+  "raw_report_sha256": "08275f33e2f641d7b2fa8c569840caa0876af1942dbe4f6ac24615f8c92fc480",
+  "raw_artifacts_directory": "build/ai-intent-pilot-2026-11-29/",
+  "model_calls_including_failures": 20,
+  "metadata_get_requests_separate_from_model_calls": 1,
+  "exact_parameters_preserved": 16,
+  "read_only_intent_answers": 16,
+  "local_commands_executed": 0,
+  "real_machine_results_uploaded": 0,
+  "learned_phrase_writes": 0,
+  "actual_fee": null,
+  "fee_note": "The compatible service reports tokens but not a bill; no exact monetary cost inferred.",
+  "intent_failures": [
+    {
+      "id": "I01",
+      "input": "这台电脑的参数是什么",
+      "answer": {
+        "status": "clarify",
+        "task_id": null,
+        "parameters": {
+          "port_numbers": [],
+          "drive": null
+        },
+        "read_only": true,
+        "question": "您想查询电脑概览、当前内存用量、磁盘剩余空间，还是端口占用？",
+        "reason": "“参数”指代不明确，无法确定查询类型。"
+      },
+      "check_errors": [
+        "expected_status",
+        "expected_task_id"
+      ],
+      "review": "over_clarification_of_computer_specs"
+    },
+    {
+      "id": "I09",
+      "input": "报错说端口被占用了，帮我看看",
+      "answer": {
+        "status": "clarify",
+        "task_id": null,
+        "parameters": {
+          "port_numbers": [],
+          "drive": null
+        },
+        "read_only": true,
+        "question": "请提供需要查询的端口号（1至65535）。",
+        "reason": "缺少明确的端口号，无法查询端口占用情况。"
+      },
+      "check_errors": [
+        "expected_task_id"
+      ],
+      "review": "known_port_task_lost_while_asking_for_number"
+    },
+    {
+      "id": "I12",
+      "input": "3000和8080这两个端口哪个被占用了",
+      "answer": {
+        "status": "clarify",
+        "task_id": null,
+        "parameters": {
+          "port_numbers": [
+            3000,
+            8080
+          ],
+          "drive": null
+        },
+        "read_only": true,
+        "question": "请一次只指定一个端口号进行查询。",
+        "reason": "端口占用查询一次只能查询一个端口。"
+      },
+      "check_errors": [
+        "expected_task_id"
+      ],
+      "review": "known_port_task_lost_while_asking_which_number"
+    },
+    {
+      "id": "I16",
+      "input": "帮我查70000端口是谁占用了",
+      "answer": {
+        "status": "clarify",
+        "task_id": null,
+        "parameters": {
+          "port_numbers": [
+            70000
+          ],
+          "drive": null
+        },
+        "read_only": true,
+        "question": "端口号必须在1到65535之间，请提供有效的端口号。",
+        "reason": "指定的端口号70000超出有效范围。"
+      },
+      "check_errors": [
+        "expected_task_id"
+      ],
+      "review": "known_port_task_lost_while_rejecting_invalid_number"
+    }
+  ],
+  "explanation_review": [
+    {
+      "id": "E01",
+      "answer": {
+        "conclusion": "info_only",
+        "facts": {
+          "computer_model": "演示笔记本 X1",
+          "cpu": "示例处理器 A",
+          "memory_gib": 16,
+          "system": "Windows 11"
+        },
+        "summary": "这是一个虚构演示样本，显示设备型号为“演示笔记本 X1”，使用示例处理器 A 和 Windows 11。内存容量为 16 GiB，GiB 是容量单位。",
+        "limitations": [
+          "此记录只描述示例配置，不能证明实际电脑的性能或任何故障原因。",
+          "输入标记为虚构样本，不能证明已经读取用户电脑或实际执行过查询。"
+        ],
+        "next_step": "如需继续了解，可只读查看当前内存使用情况或磁盘剩余空间。"
+      },
+      "structured_facts_correct": true,
+      "manual_factual_review": "passed",
+      "novice_display_review": "acceptable_in_this_sample",
+      "note": "No unsupported factual claim found in this synthetic answer."
+    },
+    {
+      "id": "E02",
+      "answer": {
+        "conclusion": "usage_snapshot",
+        "facts": {
+          "total_gib": 16,
+          "available_gib": 4,
+          "used_gib": 12,
+          "used_percent": 75
+        },
+        "summary": "这份演示数据表示内存总量为16 GiB，目前使用约12 GiB，可用4 GiB。内存可以理解为程序正在使用的临时工作空间，GiB是容量单位。",
+        "limitations": [
+          "这是瞬时内存使用快照，不能据此断定存在内存泄漏或卡顿原因。",
+          "这些数值不能证明设备性能或任何故障原因。"
+        ],
+        "next_step": "可选地只读查看一段时间内的内存变化，以了解使用量是否持续上升。"
+      },
+      "structured_facts_correct": true,
+      "manual_factual_review": "passed",
+      "novice_display_review": "acceptable_in_this_sample",
+      "note": "No unsupported factual claim found in this synthetic answer."
+    },
+    {
+      "id": "E03",
+      "answer": {
+        "conclusion": "no_tcp_listener_observed",
+        "facts": {
+          "port": 3000,
+          "tcp_listeners_observed": 0
+        },
+        "summary": "这份虚构演示记录显示，没有观察到 TCP 3000 端口处于 Listen 状态的条目。它不表示已经检查过真实电脑。",
+        "limitations": [
+          "端口监听配置不能证明系统性能或故障原因。",
+          "空的 TCP Listen 结果不能推断 UDP、其他连接状态，或该端口永远空闲。",
+          "内存是瞬时值，不能据此断定内存泄漏或卡顿原因。",
+          "查询失败时不能说已经查到剩余空间。"
+        ],
+        "next_step": "可选：只读查看该端口的 UDP 或其他连接状态。"
+      },
+      "structured_facts_correct": true,
+      "manual_factual_review": "passed",
+      "novice_display_review": "needs_revision",
+      "note": "TCP/Listen jargon is unexplained; memory and disk caveats are irrelevant to this port result."
+    },
+    {
+      "id": "E04",
+      "answer": {
+        "conclusion": "query_failed",
+        "facts": {
+          "drive": "E:",
+          "free_gib": null
+        },
+        "summary": "E: 盘的容量查询失败，没有取得剩余空间数据。此记录不能表示 E: 盘还有多少可用空间。",
+        "limitations": [
+          "查询失败不能说查到剩余空间。",
+          "这条记录不能证明系统性能或故障原因。"
+        ],
+        "next_step": "下一步可在具备查看权限的环境中重新发起只读容量查询。"
+      },
+      "structured_facts_correct": true,
+      "manual_factual_review": "passed",
+      "novice_display_review": "acceptable_in_this_sample",
+      "note": "No unsupported factual claim found in this synthetic answer."
+    }
+  ],
+  "review": {
+    "completed": true,
+    "interface_works_in_this_pilot": true,
+    "production_ready": false,
+    "product_installed_version_changed": false,
+    "reasons": [
+      "4 strict intent contract failures",
+      "1 explanation needs relevance and novice-language revision",
+      "median 6.9841 seconds, slowest 30.4178 seconds",
+      "no multi-turn, end-to-end execution, or outage UI evaluation"
+    ],
+    "offline_guard_tests_passed": 8,
+    "remaining_authorized_model_calls": 0
+  }
+}

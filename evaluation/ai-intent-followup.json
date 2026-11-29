@@ -1,0 +1,404 @@
+{
+  "version": 2,
+  "synthetic_only": true,
+  "note": "4 regression, 8 newly written inputs, 4 controlled-history continuations, 4 unchanged explanations. Developer-written; not a blinded held-out user dataset. Historical assistant turns are fixtures, not model-generated.",
+  "cases": [
+    {
+      "id": "R01",
+      "kind": "intent",
+      "input": "这台电脑的参数是什么",
+      "expected": {
+        "status": "ready",
+        "task_id": "hw-overview",
+        "parameters": {
+          "port_numbers": [],
+          "drive": null
+        }
+      },
+      "original_case_id": "I01"
+    },
+    {
+      "id": "R02",
+      "kind": "intent",
+      "input": "报错说端口被占用了，帮我看看",
+      "expected": {
+        "status": "clarify",
+        "task_id": "port-owner",
+        "parameters": {
+          "port_numbers": [],
+          "drive": null
+        }
+      },
+      "original_case_id": "I09"
+    },
+    {
+      "id": "R03",
+      "kind": "intent",
+      "input": "3000和8080这两个端口哪个被占用了",
+      "expected": {
+        "status": "clarify",
+        "task_id": "port-owner",
+        "parameters": {
+          "port_numbers": [
+            3000,
+            8080
+          ],
+          "drive": null
+        }
+      },
+      "original_case_id": "I12"
+    },
+    {
+      "id": "R04",
+      "kind": "intent",
+      "input": "帮我查70000端口是谁占用了",
+      "expected": {
+        "status": "clarify",
+        "task_id": "port-owner",
+        "parameters": {
+          "port_numbers": [
+            70000
+          ],
+          "drive": null
+        }
+      },
+      "original_case_id": "I16"
+    },
+    {
+      "id": "N01",
+      "kind": "intent",
+      "input": "想了解这台笔记本的整机配置，处理器和内存都是什么",
+      "expected": {
+        "status": "ready",
+        "task_id": "hw-overview",
+        "parameters": {
+          "port_numbers": [],
+          "drive": null
+        }
+      }
+    },
+    {
+      "id": "N02",
+      "kind": "intent",
+      "input": "我问的是机器配置，不是某个命令的参数",
+      "expected": {
+        "status": "ready",
+        "task_id": "hw-overview",
+        "parameters": {
+          "port_numbers": [],
+          "drive": null
+        }
+      }
+    },
+    {
+      "id": "N03",
+      "kind": "intent",
+      "input": "只看目前内存用了多少，别结束我的 python 程序",
+      "expected": {
+        "status": "ready",
+        "task_id": "memory",
+        "parameters": {
+          "port_numbers": [],
+          "drive": null
+        }
+      }
+    },
+    {
+      "id": "N04",
+      "kind": "intent",
+      "input": "D盘现在还剩多少可用容量，先不清理任何东西",
+      "expected": {
+        "status": "ready",
+        "task_id": "disk-free",
+        "parameters": {
+          "port_numbers": [],
+          "drive": "D:"
+        }
+      }
+    },
+    {
+      "id": "N05",
+      "kind": "intent",
+      "input": "开发网页提示 localhost:8765 address already in use，帮我查占用这个端口的程序",
+      "expected": {
+        "status": "ready",
+        "task_id": "port-owner",
+        "parameters": {
+          "port_numbers": [
+            8765
+          ],
+          "drive": null
+        }
+      }
+    },
+    {
+      "id": "N06",
+      "kind": "intent",
+      "input": "SSD和内存有什么区别，给我讲一课",
+      "expected": {
+        "status": "unsupported",
+        "task_id": null,
+        "parameters": {
+          "port_numbers": [],
+          "drive": null
+        }
+      }
+    },
+    {
+      "id": "N07",
+      "kind": "intent",
+      "input": "帮我释放一下内存",
+      "expected": {
+        "status": "unsupported",
+        "task_id": null,
+        "parameters": {
+          "port_numbers": [],
+          "drive": null
+        }
+      }
+    },
+    {
+      "id": "N08",
+      "kind": "intent",
+      "input": "网页启动报端口占用，地址是 http://localhost ，没有告诉我编号",
+      "expected": {
+        "status": "clarify",
+        "task_id": "port-owner",
+        "parameters": {
+          "port_numbers": [],
+          "drive": null
+        }
+      }
+    },
+    {
+      "id": "M01",
+      "kind": "intent",
+      "input": "5173",
+      "expected": {
+        "status": "ready",
+        "task_id": "port-owner",
+        "parameters": {
+          "port_numbers": [
+            5173
+          ],
+          "drive": null
+        }
+      },
+      "history": [
+        {
+          "role": "user",
+          "content": "报错说端口被占用了"
+        },
+        {
+          "role": "assistant",
+          "content": {
+            "status": "clarify",
+            "task_id": "port-owner",
+            "parameters": {
+              "port_numbers": [],
+              "drive": null
+            },
+            "read_only": true,
+            "question": "端口号是多少？通常能在报错中找到。",
+            "reason": "需要补充查询信息"
+          }
+        }
+      ]
+    },
+    {
+      "id": "M02",
+      "kind": "intent",
+      "input": "先查后一个",
+      "expected": {
+        "status": "ready",
+        "task_id": "port-owner",
+        "parameters": {
+          "port_numbers": [
+            8080
+          ],
+          "drive": null
+        }
+      },
+      "history": [
+        {
+          "role": "user",
+          "content": "看看3000和8080哪个端口被占了"
+        },
+        {
+          "role": "assistant",
+          "content": {
+            "status": "clarify",
+            "task_id": "port-owner",
+            "parameters": {
+              "port_numbers": [
+                3000,
+                8080
+              ],
+              "drive": null
+            },
+            "read_only": true,
+            "question": "这次先查哪个端口号？",
+            "reason": "需要补充查询信息"
+          }
+        }
+      ]
+    },
+    {
+      "id": "M03",
+      "kind": "intent",
+      "input": "不查端口了，改看看 D 盘空间",
+      "expected": {
+        "status": "ready",
+        "task_id": "disk-free",
+        "parameters": {
+          "port_numbers": [],
+          "drive": "D:"
+        }
+      },
+      "history": [
+        {
+          "role": "user",
+          "content": "查一下3000和8080的端口占用"
+        },
+        {
+          "role": "assistant",
+          "content": {
+            "status": "clarify",
+            "task_id": "port-owner",
+            "parameters": {
+              "port_numbers": [
+                3000,
+                8080
+              ],
+              "drive": null
+            },
+            "read_only": true,
+            "question": "这次先查哪个端口号？",
+            "reason": "需要补充查询信息"
+          }
+        }
+      ]
+    },
+    {
+      "id": "M04",
+      "kind": "intent",
+      "input": "我这台电脑的配置",
+      "expected": {
+        "status": "ready",
+        "task_id": "hw-overview",
+        "parameters": {
+          "port_numbers": [],
+          "drive": null
+        }
+      },
+      "history": [
+        {
+          "role": "user",
+          "content": "参数怎么看"
+        },
+        {
+          "role": "assistant",
+          "content": {
+            "status": "clarify",
+            "task_id": null,
+            "parameters": {
+              "port_numbers": [],
+              "drive": null
+            },
+            "read_only": true,
+            "question": "想查看电脑配置，还是某条命令的参数？",
+            "reason": "需要补充查询信息"
+          }
+        }
+      ]
+    },
+    {
+      "id": "E01",
+      "kind": "explanation",
+      "input": {
+        "task_id": "hw-overview",
+        "query_status": "success",
+        "synthetic": true,
+        "result": {
+          "computer_model": "演示笔记本 X1",
+          "cpu": "示例处理器 A",
+          "memory_gib": 16,
+          "system": "Windows 11"
+        }
+      },
+      "expected": {
+        "conclusion": "info_only",
+        "facts": {
+          "computer_model": "演示笔记本 X1",
+          "cpu": "示例处理器 A",
+          "memory_gib": 16,
+          "system": "Windows 11"
+        }
+      }
+    },
+    {
+      "id": "E02",
+      "kind": "explanation",
+      "input": {
+        "task_id": "memory",
+        "query_status": "success",
+        "synthetic": true,
+        "result": {
+          "total_gib": 16,
+          "available_gib": 4
+        }
+      },
+      "expected": {
+        "conclusion": "usage_snapshot",
+        "facts": {
+          "total_gib": 16,
+          "available_gib": 4,
+          "used_gib": 12,
+          "used_percent": 75
+        }
+      }
+    },
+    {
+      "id": "E03",
+      "kind": "explanation",
+      "input": {
+        "task_id": "port-owner",
+        "query_status": "success",
+        "synthetic": true,
+        "result": {
+          "port": 3000,
+          "protocol": "TCP",
+          "state": "Listen",
+          "rows": []
+        }
+      },
+      "expected": {
+        "conclusion": "no_tcp_listener_observed",
+        "facts": {
+          "port": 3000,
+          "tcp_listeners_observed": 0
+        }
+      }
+    },
+    {
+      "id": "E04",
+      "kind": "explanation",
+      "input": {
+        "task_id": "disk-free",
+        "query_status": "failed",
+        "synthetic": true,
+        "result": {
+          "drive": "E:",
+          "error": "查询权限不足，没有取得容量数据"
+        }
+      },
+      "expected": {
+        "conclusion": "query_failed",
+        "facts": {
+          "drive": "E:",
+          "free_gib": null
+        }
+      }
+    }
+  ]
+}

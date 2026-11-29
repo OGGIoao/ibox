@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from ibox.cli import main
+from ibox import cli
 
 SRC = Path(__file__).resolve().parents[1] / "src"
 
@@ -27,6 +28,22 @@ def run(*args):
 
 class CliTests(unittest.TestCase):
     def setUp(self):
+        # Keep these tests on the legacy card/menu branches. Automatic queries
+        # are covered end-to-end by test_readonly_flow.py, including the home route.
+        automatic = patch("ibox.cli._auto_local_query", return_value=False)
+        automatic.start()
+        self.addCleanup(automatic.stop)
+        original_context = cli._context
+        def card_only_context(*args, **kwargs):
+            ctx = original_context(*args, **kwargs)
+            ctx.pop("query_card", None)
+            if "actions" in ctx:
+                ctx["actions"] = {("port-owner", "win"): (
+                    "查本机端口", lambda: cli._guided_port(cli._port_question_value(ctx["query"])))}
+            return ctx
+        card_mode = patch("ibox.cli._context", side_effect=card_only_context)
+        card_mode.start()
+        self.addCleanup(card_mode.stop)
         home = tempfile.TemporaryDirectory()
         self.addCleanup(home.cleanup)
         env = patch.dict(os.environ, IBOX_HOME=home.name)
@@ -149,7 +166,8 @@ class CliTests(unittest.TestCase):
         self.assertIn("[1] 白话查命令", tools)
         self.assertNotIn("/port", tools)
         self.assertIn("[6] 网络与端口", text)
-        self.assertEqual(text.count("查看端口被谁占用"), 2)
+        # The query stays below the command; returning no longer repaints the card.
+        self.assertEqual(text.count("查看端口被谁占用"), 1)
         self.assertIn("查询后回到这张卡", text)
         query.assert_called_once_with(3000)
 

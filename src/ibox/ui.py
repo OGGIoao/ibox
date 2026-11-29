@@ -1,11 +1,12 @@
 """终端界面：卡面渲染、交互浏览、开场屏。"""
 import os
+import shutil
 import sys
 import unicodedata
 
 from ibox import search, semantic, state
 from ibox.cards import first_snippet
-from ibox.env import PLATFORM_LABEL, copy_to_clipboard, read_key
+from ibox.env import PLATFORM_LABEL, copy_to_clipboard, read_key, QUERY_DETAILS, REFERENCE_REASONS
 
 _COLOR = sys.stdout.isatty() and not os.environ.get("NO_COLOR")
 
@@ -14,9 +15,10 @@ def _c(code):
     return "\033[%sm" % code if _COLOR else ""
 
 
-R, BOLD, DIM, BORD = _c(0), _c("1"), _c("2"), _c("90")
-CYAN, GREEN, YELLOW, MAG, RED, BLUE = (_c(x) for x in ("1;36", "1;32", "1;33", "1;35", "1;31", "1;34"))
-ACCENT = _c("33")
+# One accent throughout the terminal. Keep the user's normal foreground/background.
+R, BOLD = _c(0), _c("1")
+DIM, BORD = _c("38;2;166;176;190"), _c("38;2;72;82;95")
+ACCENT = _c("38;2;155;185;211")
 W = 58
 
 
@@ -40,6 +42,7 @@ def show_home(version):
     print(f"{ACCENT}   \\/{R}      每点一下鼠标，就有一条路亮起。")
     print("\n  说出想做什么，查命令、看参数，核对这台电脑。")
     print("\n  可以问「磁盘还剩多少」，或按回车选工具。")
+    print("  配置、内存、磁盘与端口：先看完整命令，再自动只读查询。")
     print("  /tools 查看工具   /map 四层说明   /exit 退出")
 
 
@@ -49,7 +52,7 @@ def show_layer_map(tool_labels):
 
 {ACCENT}地表{R}
   桌面上，文件夹像浮岛，右键菜单是岛上的门。
-  {tool_labels["/file"]}（查看文件信息）
+  {tool_labels["/file"]}（看懂文件属性）
 
 {ACCENT}地层{R}
   岛底扎着软件留下的根，后台程序也在这里运转。
@@ -115,32 +118,45 @@ def _row(label="", value="", color=""):
 def render(card, platform):
     other = "mac" if platform == "win" else "win"
     print(DIM + category_label(card.category) + R)
-    print(BORD + "╭─ " + R + BOLD + card.title + R + BORD + " " + "─" * max(6, W - 2 * len(card.title)) + R)
-    _row()
-    _row("用途", card.purpose, CYAN)
-    _row()
+    print(BOLD + card.title + R)
+    print(card.purpose)
+    print("\n" + DIM + "在 %s 上" % PLATFORM_LABEL[platform] + R)
     impl = card.impl(platform)
-    print(BORD + "│ " + R + BLUE + "▌在 %s 上" % PLATFORM_LABEL[platform] + R)
     if impl:
-        if impl.get("命令"):
-            _row("命令", impl["命令"], GREEN)
-        _row("用法", _bold_code(impl.get("用法", ""), ""), GREEN)
-        if impl.get("示例"):
-            _row("示例", _bold_code(impl["示例"], YELLOW), YELLOW)
+        source = impl.get("示例") or impl.get("用法", "")
+        command = first_snippet(source)
+        label = "示例命令 · 按 c 复制" if "`" in source or impl.get("命令") else "做法"
+        print(ACCENT + label + R)
+        print("\n  " + BOLD + command + R + "\n")
+        usage = impl.get("用法", "")
+        if first_snippet(usage) != command:
+            print(DIM + "参数与用法" + R)
+            print("  " + _bold_code(usage, ""))
+        # Show notes and additional examples separately, without repeating the first command.
+        quoted = "`" + command + "`"
+        if quoted in source:
+            note = source.partition(quoted)[2].strip().lstrip("→ ")
+            if note:
+                print(DIM + "示例说明" + R)
+                print("  " + _bold_code(note, ""))
         if impl.get("踩坑"):
-            _row("踩坑", RED + _bold_code(impl["踩坑"], RED) + R, RED)
+            print("\n" + DIM + "注意" + R)
+            print("  " + _bold_code(impl["踩坑"], ""))
     else:
-        _row("", "")
-        print(BORD + "│   " + R + DIM + "这件事在 %s 上没有对应做法" % PLATFORM_LABEL[platform] + R)
+        print(DIM + "这件事在 %s 上没有对应做法" % PLATFORM_LABEL[platform] + R)
     other_impl = card.impl(other)
     if other_impl:
-        _row()
-        print(BORD + "│ " + R + DIM + "在 %s 上：%s" % (
+        print("\n" + DIM + "在 %s 上：%s" % (
             PLATFORM_LABEL[other], _bold_code(other_impl.get("用法", ""), DIM)) + R)
     if card.aliases:
-        _row()
-        _row("说法", MAG + "、".join(card.aliases) + R, MAG)
-    print(BORD + "└" + "─" * W + R)
+        print(DIM + "其他说法  " + "、".join(card.aliases) + R)
+    if platform == "win":
+        if card.id in QUERY_DETAILS:
+            print(ACCENT + "可查看本机结果；混合功能只运行其中的只读部分。" + R)
+        else:
+            print(DIM + REFERENCE_REASONS.get(card.id, "这张自定义卡仅供查阅，不会自动运行其中的文字。") + R)
+    width = min(W, max(20, shutil.get_terminal_size().columns - 2))
+    print(BORD + "─" * width + R)
 
 
 def copy_example(card, platform):
@@ -149,11 +165,32 @@ def copy_example(card, platform):
     if not cmd:
         print("（这张卡在 %s 上没有可复制的命令）" % PLATFORM_LABEL[platform])
         return
+    copy_command(cmd)
+
+
+def copy_command(cmd):
+    """Copy exactly the command currently displayed, including all script lines."""
     hint = copy_to_clipboard(cmd)
     if hint:
-        print("✅ 已复制，%s 粘贴运行：\n   %s" % (hint, cmd))
+        print(ACCENT + "已复制" + R + "，%s 粘贴运行：\n   %s" % (hint, cmd))
     else:
         print("（剪贴板不可用，请手动复制）\n   %s" % cmd)
+
+
+def show_query_command(title, purpose, command, running=True):
+    print("\n" + BOLD + title + R)
+    print(purpose + "只读取本机信息。")
+    print("\n" + ACCENT + "01  这次的完整命令 · Windows PowerShell" + R)
+    for line in command.splitlines():
+        print("  " + BOLD + line + R)
+    if running:
+        print("\n" + DIM + "正在只读查询…" + R, flush=True)
+
+
+def show_query_result(output, explanation):
+    print("\n" + ACCENT + "02  本机真实结果" + R)
+    print(output)
+    print("\n" + DIM + explanation + R)
 
 
 def list_cards(cards):
@@ -168,7 +205,8 @@ def list_cards(cards):
 def _menu(action=None):
     if action:
         print(ACCENT + " r " + action[0] + "（查询后回到这张卡）" + R)
-    print(DIM + " n/→ 下一张  p/← 上一张  b 回退  f 前进  c 复制命令  t 切换平台  / 重新搜索  q 返回" + R)
+    print(DIM + " c 复制命令  n/p 换卡  t 切换平台" + R)
+    print(DIM + " b/f 回退/前进  / 重新搜索  q 返回" + R)
 
 
 def _pause():
@@ -184,40 +222,52 @@ def browse(order, start, ctx):
         return
     idx, hist, future = start, [], []
     platform = ctx["platform"]
+    redraw = True
     while True:
-        if sys.stdout.isatty():
-            sys.stdout.write("\033[2J\033[H")
         card = order[idx]
-        print(DIM + "〔 %d / %d 〕" % (idx + 1, len(order)) + R)
-        state.record_view(card.id)
-        render(card, platform)
         action = ctx.get("actions", {}).get((card.id, platform))
-        if sys.stdout.isatty():
-            _menu(action)
-        k = read_key() if sys.stdout.isatty() else None
+        handled = False
+        if redraw:
+            print("\n" + DIM + "〔 %d / %d 〕" % (idx + 1, len(order)) + R)
+            state.record_view(card.id)
+            query_card = ctx.get("query_card")
+            k = query_card(card, platform) if query_card and sys.stdout.isatty() else None
+            handled = k is not None
+            if not handled:
+                render(card, platform)
+        if not handled:
+            if sys.stdout.isatty():
+                _menu(action)
+            k = read_key() if sys.stdout.isatty() else None
         if k is None:
             return  # 非交互（管道、脚本）：只展示最佳一张
         if k in ("q", "Q", "esc"):
             return
+        redraw = False
         if k in ("n", "j", "right", "down") and idx < len(order) - 1:
             hist.append(idx)
             future.clear()
             idx += 1
+            redraw = True
         elif k in ("p", "k", "left", "up") and idx > 0:
             hist.append(idx)
             future.clear()
             idx -= 1
+            redraw = True
         elif k == "b" and hist:
             future.append(idx)
             idx = hist.pop()
+            redraw = True
         elif k == "f" and future:
             hist.append(idx)
             idx = future.pop()
+            redraw = True
         elif k == "c":
             copy_example(card, platform)
             _pause()
         elif k == "t":
             platform = "mac" if platform == "win" else "win"
+            redraw = True
         elif k == "r" and action:
             action[1]()
         elif k == "/":
@@ -234,6 +284,7 @@ def browse(order, start, ctx):
                     found = search.search(ctx["cards"], q, platform, ctx["learned"], ctx["semantic"])
                 if found:
                     order, idx, hist, future = found, 0, [], []
+                    redraw = True
                 else:
                     print("没找到「%s」，保持当前" % q)
                     _pause()
@@ -251,18 +302,18 @@ def opening(ctx):
         print(BORD + "╭─ " + R + BOLD + "ibox · 说人话找终端命令" + R + DIM +
               "  （%s 版）" % PLATFORM_LABEL[ctx["platform"]] + R)
         _row()
-        print(BORD + "│ " + R + CYAN + "直接说想做的事：" + R + GREEN +
+        print(BORD + "│ " + R + ACCENT + "直接说想做的事：" + R +
               "磁盘还剩多少 · 哪个程序最占内存" + R)
         _row()
         if pinned:
-            print(BORD + "│ " + R + MAG + "★ 常用" + R)
+            print(BORD + "│ " + R + ACCENT + "常用" + R)
             for i, c in enumerate(pinned, 1):
                 print(BORD + "│   " + R + DIM + str(i) + R + "  " + c.title)
         if recent:
             _row()
-            print(BORD + "│ " + R + YELLOW + "↺ 最近：" + R + DIM + " · ".join(recent) + R)
+            print(BORD + "│ " + R + ACCENT + "最近：" + R + DIM + " · ".join(recent) + R)
         if due:
-            print(BORD + "│ " + R + YELLOW + "↻ 该复习：" + R + DIM + " · ".join(due) + R)
+            print(BORD + "│ " + R + ACCENT + "该复习：" + R + DIM + " · ".join(due) + R)
         if ctx["semantic"] and semantic.available():
             print(BORD + "│ " + R + DIM + "🧠 语义检索已启用（ollama · %s）" % semantic.model() + R)
         print(BORD + "└" + "─" * W + R)
@@ -290,7 +341,6 @@ def opening(ctx):
             continue
         found = search.search(cards, line, ctx["platform"], ctx["learned"], ctx["semantic"])
         if found:
-            state.record_learn(line, found[0].id, search.known_words(cards))
             browse(found, 0, ctx)
         else:
             sug = search.suggest(cards, line)
