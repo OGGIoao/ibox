@@ -24,8 +24,7 @@ SUBCOMMANDS = ("how", "learn", "card", "port")
 
 GUIDE = """ibox %s · 本机排障与命令卡（当前命令卡平台为 %s）
 
-  ibox port 3000              查 Windows 本机的 TCP 监听进程
-  ibox 端口被谁占用           查命令（等同 ibox how …）
+  ibox 磁盘还剩多少           查命令（等同 ibox how …）
   ibox how 磁盘还剩多少 -c     把最佳命令复制到剪贴板
   ibox how -l                 列出全部卡片
   ibox learn                  按分类学习（目录 + 进度）
@@ -34,6 +33,8 @@ GUIDE = """ibox %s · 本机排障与命令卡（当前命令卡平台为 %s）
   ibox card check             卡库体检
   ibox card dir               自定义卡放哪
 
+  ibox port 3000              端口查询的兼容快捷入口
+
   --platform mac|win          看另一个平台的做法
   浏览卡片时：n 下一张 · p 上一张 · c 复制 · t 切换平台 · / 重新搜索 · q 退出
 """
@@ -41,8 +42,58 @@ GUIDE = """ibox %s · 本机排障与命令卡（当前命令卡平台为 %s）
 
 def _context(platform, use_semantic=True):
     cards = cardlib.load_all()
-    return {"cards": cards, "platform": platform, "semantic": use_semantic,
-            "learned": state.load()["learned"]}
+    ctx = {"cards": cards, "platform": platform, "semantic": use_semantic,
+           "learned": state.load()["learned"], "query": ""}
+    if current_platform() == "win":
+        ctx["actions"] = {("port-owner", "win"): (
+            "查本机端口", lambda: _guided_port(_port_question_value(ctx["query"])))}
+    ctx["find_commands"] = lambda question: _find_commands(ctx, question)
+    return ctx
+
+
+def _find_commands(ctx, question):
+    ctx["query"] = question
+    lookup = "端口被谁占用" if _port_question_value(question) else question
+    found = search.search(ctx["cards"], lookup, ctx["platform"], ctx["learned"], ctx["semantic"])
+    if found:
+        state.record_learn(question, found[0].id, search.known_words(ctx["cards"]))
+    else:
+        print("没找到和「%s」相关的命令。" % question)
+        suggestions = search.suggest(ctx["cards"], question)
+        if suggestions:
+            print("你是不是想找：" + " / ".join(c.title for c in suggestions))
+    return found
+
+
+def _guided_commands(question="", ctx=None):
+    ctx = ctx if ctx is not None else _context("win")
+    if question:
+        found = _find_commands(ctx, question)
+        if found:
+            ui.browse(found, 0, ctx)
+        return
+    categories = cardlib.categories(ctx["cards"])
+    while True:
+        print(f"\n{ui.ACCENT}白话查命令{ui.R}")
+        print("例如「磁盘还剩多少」「哪个程序最占内存」。")
+        for number, category in enumerate(categories, 1):
+            print(f"  [{number}] {ui.category_label(category)}")
+        choice = input("输入问题或分类编号，回车返回 > ").strip()
+        if choice in ("", "0"):
+            return
+        ctx["query"] = ""
+        if choice.isdecimal():
+            if not 1 <= int(choice) <= len(categories):
+                print("请输入上方显示的分类编号。")
+                continue
+            category = categories[int(choice) - 1]
+            found = [card for card in ctx["cards"] if card.category == category]
+        elif category := _match_category(choice, categories):
+            found = [card for card in ctx["cards"] if card.category == category]
+        else:
+            found = _find_commands(ctx, choice)
+        if found:
+            ui.browse(found, 0, ctx)
 
 
 def cmd_how(args, platform):
@@ -54,18 +105,16 @@ def cmd_how(args, platform):
     q = " ".join(args.query).strip()
     if not q:
         if sys.stdin.isatty() and sys.stdout.isatty():
-            ui.opening(ctx)
+            if platform == "win" and current_platform() == "win":
+                _guided_commands(ctx=ctx)
+            else:
+                ui.opening(ctx)
         else:
             print(GUIDE % (__version__, PLATFORM_LABEL[platform]))
         return 0
-    found = search.search(cards, q, platform, ctx["learned"], ctx["semantic"])
+    found = _find_commands(ctx, q)
     if not found:
-        sug = search.suggest(cards, q)
-        print("没找到和「%s」相关的卡片。" % q)
-        if sug:
-            print("你是不是想找：" + " / ".join(c.title for c in sug))
         return 1
-    state.record_learn(q, found[0].id, search.known_words(cards))
     if args.copy:
         ui.copy_example(found[0], platform)
         return 0
@@ -76,7 +125,7 @@ def cmd_how(args, platform):
 def _match_category(want, cats):
     if want in cats:
         return want
-    hits = [c for c in cats if want.lower() in c.lower()]
+    hits = [c for c in cats if want.lower() in (c + " " + ui.category_label(c)).lower()]
     return hits[0] if len(hits) == 1 else None
 
 
@@ -196,6 +245,16 @@ def _parse_guided_port(value):
     raise argparse.ArgumentTypeError("请输入 1 到 65535 之间的端口号，或粘贴带端口的本机地址。")
 
 
+def _port_question_value(question):
+    value = _port_from_question(question)
+    if value:
+        return value
+    try:
+        return str(_parse_guided_port(question))
+    except argparse.ArgumentTypeError:
+        return ""
+
+
 def _guided_port(value=""):
     if not value:
         ui.show_port_help()
@@ -310,7 +369,7 @@ def _matching_tools(tools, query):
 
 def _diagnostics_home():
     tools = {
-        "/port": ("1", "查端口", "找占用端口的程序", "网络 连接 监听 TCP", _guided_port),
+        "/how": ("1", "白话查命令", "按用途找做法，端口归网络分类", "端口 网络 连接 监听 TCP 内存 磁盘 Git 系统 程序", _guided_commands),
         "/roots": ("2", "根系探测器", "看软件留下的记录", "卸载 自启 安装 快照 残留", _guided_root_probe),
         "/file": ("3", "文件精灵", "看指纹、对比文件", "备份 副本 内容 校验 SHA256", _guided_file_spirit),
     }
@@ -347,11 +406,11 @@ def _diagnostics_home():
         return_view = "tools" if view == "input" else view
         if command in tools:
             _, _, _, _, use_tool = tools[command]
-            if command != "/port" and argument:
+            if command != "/how" and argument:
                 print(f"输入 {command} 后按回车，就能看到该工具的指引。")
                 continue
             try:
-                if command == "/port":
+                if command == "/how":
                     use_tool(argument.strip())
                 else:
                     use_tool()
@@ -362,23 +421,19 @@ def _diagnostics_home():
         if view == "map" and choice.isdecimal():
             print("请输入地图上显示的工具编号。")
             continue
-        port = _port_from_question(choice)
-        if port:
-            _guided_port(port)
+        if command == "/port":
+            _guided_port(argument.strip())
             view = return_view
-        elif view == "tools":
+        elif view == "tools" and next(_matching_tools(tools, choice), None):
             tool_query = choice
-        elif "端口" in choice:
-            print("\n请指定一个要查的端口号。")
-            _guided_port()
-            view = return_view
         elif view == "map":
             print("请输入地图上的编号，或直接回车返回。")
         elif next(_matching_tools(tools, choice), None):
             view = "tools"
             tool_query = choice
         else:
-            print("按回车或输入 /tools 找工具，也可以问「谁在用 3000？」。")
+            _guided_commands(choice)
+            view = return_view
 
 
 def build_parser():

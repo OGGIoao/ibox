@@ -20,6 +20,10 @@ ACCENT = _c("33")
 W = 58
 
 
+def category_label(category):
+    return "网络与端口" if category == "网络与远程" else category
+
+
 def show_tools(tools, query):
     title = f"可用工具 · {query}" if query else "可用工具"
     print(f"\n{ACCENT}{title}{R}")
@@ -34,8 +38,8 @@ def show_home(version):
     print(f"\n{ACCENT}   /\\{R}      iBox {version} · 灯下")
     print(f"{ACCENT}  < _>{R}     屏幕底下藏着一个叫「灯下」的世界。")
     print(f"{ACCENT}   \\/{R}      每点一下鼠标，就有一条路亮起。")
-    print("\n  查看这台电脑上的程序、软件记录和文件。")
-    print("\n  直接问「谁在用 3000？」或按回车选工具。")
+    print("\n  说出想做什么，查命令、看参数，核对这台电脑。")
+    print("\n  可以问「磁盘还剩多少」，或按回车选工具。")
     print("  /tools 查看工具   /map 四层说明   /exit 退出")
 
 
@@ -49,7 +53,8 @@ def show_layer_map(tool_labels):
 
 {ACCENT}地层{R}
   岛底扎着软件留下的根，后台程序也在这里运转。
-  {tool_labels["/roots"]}   {tool_labels["/port"]}
+  {tool_labels["/roots"]}
+  {tool_labels["/how"]}（网络与端口、程序与资源等）
 
 {ACCENT}深层{R}
   深海里一格格的记忆舱，装着文件和内存里的数据。
@@ -109,6 +114,7 @@ def _row(label="", value="", color=""):
 
 def render(card, platform):
     other = "mac" if platform == "win" else "win"
+    print(DIM + category_label(card.category) + R)
     print(BORD + "╭─ " + R + BOLD + card.title + R + BORD + " " + "─" * max(6, W - 2 * len(card.title)) + R)
     _row()
     _row("用途", card.purpose, CYAN)
@@ -155,12 +161,14 @@ def list_cards(cards):
     for i, c in enumerate(cards, 1):
         if c.category != cur:
             cur = c.category
-            print("\n" + BOLD + cur + R)
+            print("\n" + BOLD + category_label(cur) + R)
         print("  %2d. %s" % (i, c.title))
 
 
-def _menu():
-    print(DIM + " n/→ 下一张  p/← 上一张  b 回退  f 前进  c 复制命令  t 切换平台  / 重新搜索  q 退出" + R)
+def _menu(action=None):
+    if action:
+        print(ACCENT + " r " + action[0] + "（查询后回到这张卡）" + R)
+    print(DIM + " n/→ 下一张  p/← 上一张  b 回退  f 前进  c 复制命令  t 切换平台  / 重新搜索  q 返回" + R)
 
 
 def _pause():
@@ -183,8 +191,9 @@ def browse(order, start, ctx):
         print(DIM + "〔 %d / %d 〕" % (idx + 1, len(order)) + R)
         state.record_view(card.id)
         render(card, platform)
+        action = ctx.get("actions", {}).get((card.id, platform))
         if sys.stdout.isatty():
-            _menu()
+            _menu(action)
         k = read_key() if sys.stdout.isatty() else None
         if k is None:
             return  # 非交互（管道、脚本）：只展示最佳一张
@@ -209,13 +218,20 @@ def browse(order, start, ctx):
             _pause()
         elif k == "t":
             platform = "mac" if platform == "win" else "win"
+        elif k == "r" and action:
+            action[1]()
         elif k == "/":
             try:
                 q = input("\n重新搜索（说想做的事）：").strip()
             except (EOFError, KeyboardInterrupt):
                 return
             if q:
-                found = search.search(ctx["cards"], q, platform, ctx["learned"], ctx["semantic"])
+                ctx["query"] = q
+                if "find_commands" in ctx:
+                    ctx["platform"] = platform
+                    found = ctx["find_commands"](q)
+                else:
+                    found = search.search(ctx["cards"], q, platform, ctx["learned"], ctx["semantic"])
                 if found:
                     order, idx, hist, future = found, 0, [], []
                 else:
@@ -236,7 +252,7 @@ def opening(ctx):
               "  （%s 版）" % PLATFORM_LABEL[ctx["platform"]] + R)
         _row()
         print(BORD + "│ " + R + CYAN + "直接说想做的事：" + R + GREEN +
-              "哪个程序最占内存 · 端口被谁占用 · 磁盘还剩多少" + R)
+              "磁盘还剩多少 · 哪个程序最占内存" + R)
         _row()
         if pinned:
             print(BORD + "│ " + R + MAG + "★ 常用" + R)

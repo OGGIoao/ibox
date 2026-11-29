@@ -1,0 +1,121 @@
+{
+  "date": "2026-11-25",
+  "dataset_origin": "handwritten pilot, not representative user traffic",
+  "dataset_sha256": "54aff7983cdec9659a8d520d8a0c54e37509b60c6c0a27eab40a26cb66290b2f",
+  "cards_sha256": "dde7a59b91dd96a396b6695806e5d8967e24e0a7df6df0e556f9f671caf52c44",
+  "card_count": 56,
+  "case_count": 104,
+  "model": {
+    "name": "bge-m3:567m",
+    "digest": "96b2f097c0c0684b48248643027a36238447e5077aed712d883d833381e9c0fd",
+    "details": {
+      "parent_model": "bge-m3-daec91ff.gguf",
+      "format": "gguf",
+      "family": "bert",
+      "families": [
+        "bert"
+      ],
+      "parameter_size": "566.70M",
+      "quantization_level": "F16",
+      "context_length": 8192,
+      "embedding_length": 1024,
+      "runner": "llamacpp"
+    },
+    "gguf_sha256": "daec91ffb5dd0c27411bd71f29932917c49cf529a641d0168496c3a501e3062c"
+  },
+  "runs": {
+    "lexical_idle": {
+      "status": "measured",
+      "phase": "idle",
+      "preflight_ms": 0.0014000006558489986,
+      "summary": {
+        "labelled_routes": 84,
+        "top1_hits": 51,
+        "top3_hits": 66,
+        "forbidden_first": 2,
+        "cases_requiring_choice_or_rejection": 20,
+        "returned_candidates_without_choice_metadata": 18,
+        "semantic_rows": 0,
+        "median_ms": 2.4271000002045184,
+        "p95_ms": 2.825200000188488,
+        "notices": 0
+      }
+    },
+    "semantic_idle": {
+      "status": "measured",
+      "phase": "idle",
+      "preflight_ms": 4678.08500000001,
+      "summary": {
+        "labelled_routes": 84,
+        "top1_hits": 53,
+        "top3_hits": 70,
+        "forbidden_first": 2,
+        "cases_requiring_choice_or_rejection": 20,
+        "returned_candidates_without_choice_metadata": 20,
+        "semantic_rows": 104,
+        "median_ms": 46.115999999983615,
+        "p95_ms": 60.846200000014505,
+        "notices": 0
+      }
+    },
+    "semantic_cpu_training": {
+      "status": "measured",
+      "phase": "training",
+      "preflight_ms": 178.8960000003499,
+      "summary": {
+        "labelled_routes": 84,
+        "top1_hits": 53,
+        "top3_hits": 70,
+        "forbidden_first": 2,
+        "cases_requiring_choice_or_rejection": 20,
+        "returned_candidates_without_choice_metadata": 20,
+        "semantic_rows": 104,
+        "median_ms": 48.684400000183814,
+        "p95_ms": 63.17219999982626,
+        "notices": 0
+      }
+    },
+    "service_offline": {
+      "status": "measured",
+      "phase": "service-offline",
+      "preflight_ms": 1571.1019999998825,
+      "summary": {
+        "labelled_routes": 84,
+        "top1_hits": 51,
+        "top3_hits": 66,
+        "forbidden_first": 2,
+        "cases_requiring_choice_or_rejection": 20,
+        "returned_candidates_without_choice_metadata": 18,
+        "semantic_rows": 0,
+        "median_ms": 2.5482500000180153,
+        "p95_ms": 3.2301000001098146,
+        "notices": 0
+      }
+    }
+  },
+  "top3_changed_under_cpu_load": 0,
+  "cpu_fixture": {
+    "kind": "synthetic_numpy_cpu_linear_regression",
+    "seed": 20261125,
+    "requested_blas_threads": 2,
+    "steps": 39082,
+    "elapsed_seconds": 35.00062330000037,
+    "initial_mse": 253.28466796875,
+    "final_mse": 1.4278372928444583e-09,
+    "not_covered": "GPU deep-learning training and GPU memory contention"
+  },
+  "model_runtime": [
+    {
+      "name": "bge-m3:567m",
+      "digest": "96b2f097c0c0684b48248643027a36238447e5077aed712d883d833381e9c0fd",
+      "size": 689187061,
+      "size_vram": 689187061
+    }
+  ],
+  "limitations": [
+    "GPU training memory contention not measured",
+    "no cloud model requests sent",
+    "existing search prefixes and fusion weights unchanged",
+    "no generated card commands executed"
+  ]
+}

@@ -13,7 +13,7 @@
 | [cards.py](../src/ibox/cards.py)、[search.py](../src/ibox/search.py) | 命令卡解析和检索 |
 | [tests](../tests) | 命令分发、真实回环监听、筛选返回、保存路径和卡片回归 |
 
-当前查卡路径为 `cmd_how` → `search.search` → `ui.browse`。Windows 交互首页由 `_diagnostics_home` 处理端口问法与工具导航，普通查卡尚未接入该循环。工具输入最终调用 `env.py` 中的系统查询或 `run_bundled_tool`，返回后恢复来源视图。
+当前查卡路径为 `cmd_how`／`_guided_commands` → `_find_commands` → `search.search` → `ui.browse`。Windows 交互首页由 `_diagnostics_home` 统一接受白话问题与工具导航；端口卡在 Windows 卡面提供本机查询动作，查询后回到卡片。系统查询和工具调用仍由 `env.py` 提供，返回后恢复来源视图。
 
 ## 验证
 
@@ -31,7 +31,7 @@ Windows 的真实端口回归会创建一次本机回环监听。Linux 和 macOS
 
 ```powershell
 python -m pip wheel --no-deps --wheel-dir dist .
-python -m pip install --user --force-reinstall dist/ibox-0.3.7-py3-none-any.whl
+python -m pip install --user --force-reinstall dist/ibox-0.3.8-py3-none-any.whl
 ```
 
 换版本后应同步 `pyproject.toml` 和 `src/ibox/__init__.py`。构建物在 `dist/`，由 Git 忽略。

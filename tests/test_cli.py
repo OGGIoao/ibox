@@ -26,6 +26,16 @@ def run(*args):
 
 
 class CliTests(unittest.TestCase):
+    def setUp(self):
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        env = patch.dict(os.environ, IBOX_HOME=home.name)
+        env.start()
+        self.addCleanup(env.stop)
+        semantic = patch("ibox.semantic.available", return_value=False)
+        semantic.start()
+        self.addCleanup(semantic.stop)
+
     def test_windows_home_guides_first_query_and_explains_evidence(self):
         row = {"address": "127.0.0.1", "pid": 8420, "name": "node", "path": r"C:\Example\node.exe"}
         with (
@@ -33,14 +43,15 @@ class CliTests(unittest.TestCase):
             patch("sys.stdin.isatty", return_value=True),
             redirect_stdout(io.StringIO()) as output,
             patch.object(output, "isatty", return_value=True),
-            patch("builtins.input", side_effect=["1", "oops", "http://localhost:3000/", "3", "2", "1", "3001", "0", "0"]),
+            patch("builtins.input", side_effect=["/how 查端口", "oops", "http://localhost:3000/", "3", "2", "1", "3001", "0", "0"]),
+            patch("ibox.ui.read_key", side_effect=["r", "q"]),
             patch("ibox.cli.query_tcp_listeners", side_effect=[RuntimeError("查询超时"), [row], []]) as query,
         ):
             main([])
         text = output.getvalue()
         self.assertIn("< _>", text)
         world = text.index("屏幕底下藏着一个叫「灯下」的世界。")
-        purpose = text.index("查看这台电脑上的程序、软件记录和文件。")
+        purpose = text.index("说出想做什么，查命令、看参数，核对这台电脑。")
         self.assertLess(world, purpose)
         self.assertLess(purpose, text.index("/tools 查看工具"))
         startup = text.split("浏览器地址栏", 1)[0]
@@ -62,10 +73,10 @@ class CliTests(unittest.TestCase):
 
     def test_home_accepts_port_questions_and_asks_when_number_is_unclear(self):
         inputs = [
-            "谁在用 3000？", "3", "0", "",
+            "谁在用 3000？", "3", "0",
             "我的电脑 16G，内存占用高",
             "端口 3000 和 3001 谁在用", "3001", "0",
-            "1", "3002", "0",
+            "/how 查端口", "3002", "0",
             "3003 有程序在用吗？", "0",
             "/port http://localhost:3004/", "0",
             "/map", "/", "/tools", "/exit",
@@ -76,33 +87,36 @@ class CliTests(unittest.TestCase):
             redirect_stdout(io.StringIO()) as output,
             patch.object(output, "isatty", return_value=True),
             patch("builtins.input", side_effect=inputs),
+            patch("ibox.ui.read_key", side_effect=["r", "q", "q", "r", "q", "r", "q", "r", "q"]),
             patch("ibox.cli.query_tcp_listeners", return_value=[]) as query,
         ):
             main([])
         text = output.getvalue()
-        self.assertIn("按回车或输入 /tools 找工具", text)
-        self.assertIn("请指定一个要查的端口号", text)
+        self.assertIn("网络与端口", text)
+        self.assertIn("查本机端口", text)
+        self.assertIn("浏览器地址栏", text)
         layer_map = text.split("灯下 · 四层地图", 1)[1].split("可用工具", 1)[0]
         self.assertNotIn("故事里", layer_map)
         self.assertNotIn("电脑里", layer_map)
         self.assertIn("[3] 文件精灵", layer_map.split("地层", 1)[0])
         active_layer = layer_map.split("地层", 1)[1].split("深层", 1)[0]
         self.assertIn("[2] 根系探测器", active_layer)
-        self.assertIn("[1] 查端口", active_layer)
+        self.assertIn("[1] 白话查命令", active_layer)
         self.assertIn("[3] 文件精灵", layer_map.split("深层", 1)[1].split("核心", 1)[0])
         self.assertIn("处理器（CPU）", layer_map.split("核心", 1)[1])
-        self.assertIn("[1] 查端口", text)
-        self.assertIn("找占用端口的程序  /port", text)
+        self.assertNotIn("[1] 查端口", text)
+        self.assertIn("/how", text)
         self.assertEqual([call.args[0] for call in query.call_args_list], [3000, 3000, 3001, 3002, 3003, 3004])
 
     def test_map_numbered_tools_return_to_map(self):
-        inputs = ["/map", "8", "1", "3000", "0", "2", "0", "3", "", "/exit"]
+        inputs = ["/map", "8", "1", "6", "3000", "0", "", "2", "0", "3", "", "/exit"]
         with (
             patch("ibox.cli.current_platform", return_value="win"),
             patch("sys.stdin.isatty", return_value=True),
             redirect_stdout(io.StringIO()) as output,
             patch.object(output, "isatty", return_value=True),
             patch("builtins.input", side_effect=inputs),
+            patch("ibox.ui.read_key", side_effect=["r", "q"]),
             patch("ibox.cli.query_tcp_listeners", return_value=[]) as query,
             patch("ibox.cli.root_records_dir", return_value=Path("records")),
             patch("ibox.cli.run_bundled_tool") as launch,
@@ -118,6 +132,69 @@ class CliTests(unittest.TestCase):
         query.assert_called_once_with(3000)
         launch.assert_called_once()
         self.assertEqual(launch.call_args.args, ("file-spirit",))
+
+    def test_command_category_keeps_port_in_same_card_and_waits_for_action(self):
+        with (
+            patch("ibox.cli.current_platform", return_value="win"),
+            patch("sys.stdin.isatty", return_value=True),
+            redirect_stdout(io.StringIO()) as output,
+            patch.object(output, "isatty", return_value=True),
+            patch("builtins.input", side_effect=["", "1", "6", "3000", "0", "", "/exit"]),
+            patch("ibox.ui.read_key", side_effect=["r", "q"]),
+            patch("ibox.cli.query_tcp_listeners", return_value=[]) as query,
+        ):
+            main([])
+        text = output.getvalue()
+        tools = text.split("可用工具", 1)[1].split("输编号打开", 1)[0]
+        self.assertIn("[1] 白话查命令", tools)
+        self.assertNotIn("/port", tools)
+        self.assertIn("[6] 网络与端口", text)
+        self.assertEqual(text.count("查看端口被谁占用"), 2)
+        self.assertIn("查询后回到这张卡", text)
+        query.assert_called_once_with(3000)
+
+    def test_how_port_card_does_not_run_query_without_explicit_action(self):
+        with (
+            patch("ibox.cli.current_platform", return_value="win"),
+            patch("sys.stdin.isatty", return_value=True),
+            redirect_stdout(io.StringIO()) as output,
+            patch.object(output, "isatty", return_value=True),
+            patch("ibox.ui.read_key", return_value="q"),
+            patch("ibox.cli.query_tcp_listeners") as query,
+            self.assertRaises(SystemExit) as exit_info,
+        ):
+            main(["how", "--no-ai", "谁在用 3000？"])
+        self.assertEqual(exit_info.exception.code, 0)
+        self.assertIn("Get-NetTCPConnection", output.getvalue())
+        self.assertIn("查本机端口", output.getvalue())
+        query.assert_not_called()
+
+    def test_search_again_uses_the_new_port_instead_of_the_previous_question(self):
+        with (
+            patch("ibox.cli.current_platform", return_value="win"),
+            patch("sys.stdin.isatty", return_value=True),
+            redirect_stdout(io.StringIO()) as output,
+            patch.object(output, "isatty", return_value=True),
+            patch("builtins.input", side_effect=["谁在用 3000？", "谁在用 3001？", "0", "/exit"]),
+            patch("ibox.ui.read_key", side_effect=["/", "r", "q"]),
+            patch("ibox.cli.query_tcp_listeners", return_value=[]) as query,
+        ):
+            main([])
+        query.assert_called_once_with(3001)
+
+    def test_mac_card_has_no_windows_local_query_action(self):
+        with (
+            patch("ibox.cli.current_platform", return_value="win"),
+            patch("sys.stdin.isatty", return_value=True),
+            redirect_stdout(io.StringIO()) as output,
+            patch.object(output, "isatty", return_value=True),
+            patch("ibox.ui.read_key", side_effect=["r", "q"]),
+            patch("ibox.cli.query_tcp_listeners") as query,
+            self.assertRaises(SystemExit),
+        ):
+            main(["how", "--no-ai", "--platform", "mac", "端口被谁占用"])
+        self.assertNotIn("查本机端口", output.getvalue())
+        query.assert_not_called()
 
     def test_tool_picker_returns_to_current_filter_after_running_tools(self):
         inputs = ["", "指纹", "3", "/tools 卸载", "2", "0", "", "/exit"]
@@ -258,7 +335,7 @@ class CliTests(unittest.TestCase):
     def test_list(self):
         r = run("how", "-l")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("网络与远程", r.stdout)
+        self.assertIn("网络与端口", r.stdout)
 
     def test_card_check(self):
         r = run("card", "check")
