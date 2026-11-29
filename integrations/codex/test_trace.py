@@ -45,10 +45,16 @@ class TraceTests(unittest.TestCase):
         self.assertEqual(call["command"], "echo after")
 
     def test_missing_end_or_exit_code_stays_unknown(self):
-        trace.capture(self.root, event(call="pending"))
-        trace.capture(self.root, event(hook="PostToolUse", call="no-code"))
+        paths = [trace.capture(self.root, event(call="pending")),
+                 trace.capture(self.root, event(hook="PostToolUse", call="no-code"))]
+        # Windows clocks can give consecutive events the same timestamp.
+        for path in paths:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            data["received_at"] = "2026-11-25T00:00:00+00:00"
+            path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         calls = trace.read_sessions(self.root)[0]["calls"]
-        self.assertEqual([c["status"] for c in calls], ["结果未返回", "退出状态未知"])
+        statuses = {(c["pre"] or c["post"])["tool_use_id"]: c["status"] for c in calls}
+        self.assertEqual(statuses, {"pending": "结果未返回", "no-code": "退出状态未知"})
         self.assertIsNone(trace.exit_code({"output": "Process exited with code 0"}))
         self.assertIsNone(trace.exit_code({"exit_code": False}))
 
