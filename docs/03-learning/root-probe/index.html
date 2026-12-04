@@ -1,0 +1,917 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>根系探测器源码讲解｜一个软件到底装在了电脑的哪里</title>
+<style>
+  :root {
+    --bg: #0b0f20; --panel: #121a36; --panel2: #0e1430; --line: #2a3566;
+    --text: #e9e4dc; --dim: #a5a7b4; --yellow: #ffec27; --orange: #ffa300; --red: #ff004d;
+    --green: #00e436; --blue: #29adff; --pink: #ff77a8; --peach: #ffccaa; --indigo: #83769c;
+    --brown: #ab5236; --gray: #5f574f; --dblue: #1d2b53; --purple: #7e2553;
+    --mono: "Cascadia Code", Consolas, "Courier New", monospace;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.85 "Microsoft YaHei", "PingFang SC", sans-serif; }
+  a { color: var(--blue); }
+  .wrap { display: grid; grid-template-columns: 250px minmax(0, 1fr); max-width: 1320px; margin: 0 auto; gap: 40px; padding: 0 28px; }
+  nav.toc { position: sticky; top: 0; align-self: start; max-height: 100vh; overflow: auto; padding: 32px 0; font-size: 14px; line-height: 1.6; }
+  nav.toc b { display: block; color: var(--yellow); margin-bottom: 8px; letter-spacing: 2px; }
+  nav.toc a { display: block; color: var(--dim); text-decoration: none; padding: 4px 10px; border-left: 2px solid var(--line); }
+  nav.toc a:hover { color: var(--text); border-color: var(--yellow); }
+  nav.toc a.sub { padding-left: 24px; font-size: 13px; }
+  main { padding: 32px 0 120px; min-width: 0; }
+  header.hero { padding: 40px 0 28px; border-bottom: 2px solid var(--line); margin-bottom: 20px; }
+  .kicker { color: var(--blue); font-weight: bold; letter-spacing: 3px; font-size: 14px; }
+  h1 { font-size: 40px; line-height: 1.25; margin: 10px 0 14px; }
+  h1 em { font-style: normal; color: var(--yellow); }
+  h2 { font-size: 28px; margin: 72px 0 12px; padding-top: 12px; border-top: 1px dashed var(--line); }
+  h2 .no { color: var(--yellow); font-family: var(--mono); margin-right: 10px; }
+  h3 { font-size: 20px; margin: 40px 0 8px; color: var(--peach); }
+  h4 { font-size: 16px; margin: 22px 0 6px; color: var(--yellow); }
+  p { margin: 10px 0; }
+  .lead { font-size: 18px; color: var(--dim); max-width: 860px; }
+  code { font-family: var(--mono); font-size: 0.9em; background: #1a2347; padding: 1px 6px; border-radius: 3px; color: var(--peach); word-break: break-all; }
+  pre { background: #070a17; border: 1px solid var(--line); border-left: 4px solid var(--blue); padding: 14px 18px; overflow: auto; font: 13.5px/1.6 var(--mono); color: #d8d4cc; margin: 12px 0; }
+  pre code { background: none; padding: 0; color: inherit; word-break: normal; }
+  pre .c { color: #7f8bb5; }
+  pre .k { color: var(--pink); }
+  pre .s { color: var(--green); }
+  pre .h { background: rgba(255, 236, 39, 0.14); color: var(--yellow); }
+  .src { font-size: 13px; color: var(--dim); margin-top: -6px; }
+  .src a { color: var(--dim); }
+  table { width: 100%; border-collapse: collapse; margin: 14px 0; font-size: 14.5px; }
+  th, td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--panel); color: var(--yellow); white-space: nowrap; }
+  td code { font-size: 12.5px; }
+  .box { border: 1px solid var(--line); background: var(--panel2); padding: 14px 18px; margin: 16px 0; }
+  .box > b:first-child { display: block; margin-bottom: 4px; }
+  .try { border-left: 4px solid var(--green); }
+  .try > b:first-child { color: var(--green); }
+  .warn { border-left: 4px solid var(--orange); }
+  .warn > b:first-child { color: var(--orange); }
+  .bug { border-left: 4px solid var(--red); }
+  .bug > b:first-child { color: var(--red); }
+  .why { border-left: 4px solid var(--blue); }
+  .why > b:first-child { color: var(--blue); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .layer { display: grid; grid-template-columns: 120px 1fr; margin: 0; border: 1px solid var(--line); border-top: 0; }
+  .layer:first-of-type { border-top: 1px solid var(--line); }
+  .layer .tag { padding: 14px; font-weight: bold; font-size: 20px; }
+  .layer .tag small { display: block; font-size: 12px; font-weight: normal; opacity: 0.8; }
+  .layer .body { padding: 12px 16px; background: rgba(0, 0, 0, 0.35); font-size: 14.5px; }
+  .chip { display: inline-block; font-size: 12px; padding: 0 8px; border: 1px solid currentColor; margin-right: 6px; border-radius: 2px; }
+  .ok { color: var(--green); } .no { color: var(--red); } .mid { color: var(--orange); }
+  svg { max-width: 100%; height: auto; display: block; margin: 16px 0; }
+  ol.steps li, ul.tight li { margin: 4px 0; }
+  .ex { counter-reset: ex; }
+  .ex > div { counter-increment: ex; border: 1px solid var(--line); padding: 12px 16px 12px 56px; margin: 10px 0; position: relative; background: var(--panel2); }
+  .ex > div::before { content: counter(ex); position: absolute; left: 14px; top: 10px; width: 28px; height: 28px; background: var(--yellow); color: #000; font-weight: bold; text-align: center; line-height: 28px; }
+  details { border: 1px solid var(--line); padding: 8px 14px; margin: 10px 0; background: var(--panel2); }
+  details summary { cursor: pointer; color: var(--blue); }
+  footer { margin-top: 80px; color: var(--dim); font-size: 13px; border-top: 1px solid var(--line); padding-top: 16px; }
+  @media (max-width: 960px) {
+    .wrap { grid-template-columns: 1fr; }
+    nav.toc { position: static; max-height: none; }
+    .grid2 { grid-template-columns: 1fr; }
+    h1 { font-size: 30px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav class="toc">
+  <b>目录</b>
+  <a href="#read">0 怎么读这份讲解</a>
+  <a href="#where">1 软件到底装在哪里</a>
+  <a href="#pipeline">2 整条流水线</a>
+  <a href="#record">3 一条记录长什么样</a>
+  <a href="#collect">4 收集器逐段拆</a>
+  <a class="sub" href="#c-reg">4.1 只读打开注册表</a>
+  <a class="sub" href="#c-uninstall">4.2 卸载登记</a>
+  <a class="sub" href="#c-regkey">4.3 厂商键</a>
+  <a class="sub" href="#c-run">4.4 开机自启</a>
+  <a class="sub" href="#c-service">4.5 服务与驱动</a>
+  <a class="sub" href="#c-task">4.6 计划任务</a>
+  <a class="sub" href="#c-surface">4.7 地表四件</a>
+  <a class="sub" href="#c-folder">4.8 文件夹</a>
+  <a class="sub" href="#c-path">4.9 PATH、应用包、WSL</a>
+  <a class="sub" href="#c-edge">4.10 hosts 与防火墙</a>
+  <a href="#host">5 穿过宿主程序</a>
+  <a href="#sign">6 验明正身：签名</a>
+  <a href="#attr">7 认亲算法</a>
+  <a href="#risk">8 能不能删、怎么删</a>
+  <a href="#plan">9 彻底清理的顺序</a>
+  <a href="#snap">10 快照对比</a>
+  <a href="#draw">11 报告怎么画</a>
+  <a href="#safe">12 只读与隐私</a>
+  <a href="#test">13 测试</a>
+  <a href="#exercise">14 练习</a>
+  <a href="#index">15 源码索引</a>
+</nav>
+
+<main>
+<header class="hero">
+  <div class="kicker">iBox · 学习文档 · 根系探测器</div>
+  <h1>一个软件，到底<em>装</em>在了电脑的哪里？</h1>
+  <p class="lead">根系探测器只读地翻遍 Windows 里软件可能“扎根”的十七种位置，再判断哪些属于你要找的软件、能不能删、该怎么删。这份讲解按源码的顺序走一遍：每个位置在 Windows 里是什么机制，代码怎么读它，你怎么亲手核对，以及判断层为什么这样设计、曾经错在哪里。</p>
+  <p class="src">源码目录：<a href="../../../src/ibox/data/tools/root-probe/src/">src/ibox/data/tools/root-probe/src/</a> · 对应版本：快照格式 schema 2 · 2026-12-03</p>
+</header>
+
+<!-- ============================================================ -->
+<h2 id="read"><span class="no">0</span>怎么读这份讲解</h2>
+<p>建议边读边开着一份真实报告：在 iBox 里输入 <code>/roots</code> → 1 查软件，输入一个你电脑上装过的软件名（比如 <code>docker</code>、<code>steam</code>、<code>wps</code>）。报告里的每一块，都能在下面找到它是哪段代码算出来的。</p>
+<div class="grid2">
+  <div class="box why"><b>你会学到</b>
+    <ul class="tight">
+      <li>“安装”在 Windows 里的真实含义：往十几个地方写登记</li>
+      <li>注册表的布局：HKCU / HKLM / WOW6432Node / Classes</li>
+      <li>服务、驱动、计划任务、外壳扩展各自怎样“自己醒来”</li>
+      <li>数字签名怎样作为“身份证”，以及它的边界</li>
+      <li>一个证据推理算法怎样从误判里一步步修出来</li>
+    </ul>
+  </div>
+  <div class="box"><b>五个源文件，各管一件事</b>
+    <table>
+      <tr><td><code>Probe.ps1</code></td><td>入口：问关键词、计时、串起全流程</td></tr>
+      <tr><td><code>Collect-Footprints.ps1</code></td><td>采集：只读翻十七种位置，产出统一格式的记录</td></tr>
+      <tr><td><code>Render-Report.ps1</code></td><td>装配：把数据和两段 JS 塞进模板，写成一个 HTML</td></tr>
+      <tr><td><code>probe.js</code></td><td>判断：认亲、风险、命令、清理路线、快照对比</td></tr>
+      <tr><td><code>report.js</code></td><td>画面：根系图和逐条档案</td></tr>
+    </table>
+  </div>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="where"><span class="no">1</span>软件到底装在哪里</h2>
+<p>很多人以为“装软件”就是把文件复制进 <code>C:\Program Files</code>。实际上，Windows 没有一本“这个软件装了哪些东西”的总账。安装程序做的是往很多互不相关的地方各写一笔登记：</p>
+<ul class="tight">
+  <li>在 <b>Uninstall</b> 下登个“户口”，你才能在“设置 → 应用”里看到它；</li>
+  <li>在 <b>Run</b> 键、<b>计划任务</b>、<b>服务</b>里各挂一个钩子，开机、登录、到点时把自己叫醒；</li>
+  <li>在 <b>Classes</b> 下登记右键菜单、文件关联、<code>xxx:</code> 网址协议；</li>
+  <li>往 <b>PATH</b> 里加一个文件夹，终端才能找到它的命令；</li>
+  <li>在 <b>AppData</b>、<b>ProgramData</b>、用户目录里放设置、缓存、存档；</li>
+  <li>有的还装<b>驱动</b>、改 <b>hosts</b>、加<b>防火墙规则</b>。</li>
+</ul>
+<p>这些登记彼此不知道对方的存在。卸载程序只拆它“记得”的那部分，剩下的就成了残留。根系探测器做的事，就是把这些地方全部读一遍，再找出属于某个软件的那些。</p>
+
+<h3>按“扎得多深”分成四层，外加一层横切</h3>
+<p>越往下，越难发现、越难拔、拔错的代价越大。这个分层写在 <code>probe.js</code> 的 <code>LAYERS</code> 和 <code>KINDS</code> 里，报告的色带也照它画。</p>
+
+<div class="layer"><div class="tag" style="background:var(--brown)">地表<small>第 1 层</small></div><div class="body">
+<b>你看得见、点得到的入口。</b>删错了顶多少一个菜单项。
+<table>
+<tr><th>种类</th><th>真实位置</th><th>会自己醒来？</th></tr>
+<tr><td>右键菜单</td><td><code>HKCU\Software\Classes\*\shell\动词</code>、<code>…\Directory\shellex\ContextMenuHandlers\名字</code>（HKLM 下同样一份）</td><td class="mid">会：你一右键就加载</td></tr>
+<tr><td>文件关联</td><td><code>HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.扩展名\UserChoice</code> → <code>HKCR\类型名\shell\open\command</code></td><td>不会</td></tr>
+<tr><td>网址协议</td><td><code>HKCU\Software\Classes\协议名</code>（带 <code>URL Protocol</code> 值的键）</td><td class="mid">会：网页可以叫醒它</td></tr>
+<tr><td>快捷方式</td><td>开始菜单 <code>%APPDATA%\Microsoft\Windows\Start Menu\Programs</code>、桌面</td><td>不会</td></tr>
+</table></div></div>
+
+<div class="layer"><div class="tag" style="background:var(--gray)">地层<small>第 2 层</small></div><div class="body">
+<b>系统的登记簿：谁装过、谁会自己醒来。</b>“卸载后又复活”多半出在这一层。
+<table>
+<tr><th>种类</th><th>真实位置</th><th>会自己醒来？</th></tr>
+<tr><td>卸载登记（户口）</td><td><code>HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{编号}</code>，32 位程序在 <code>WOW6432Node</code> 下，只为你装的在 HKCU 下</td><td>不会</td></tr>
+<tr><td>注册表设置</td><td><code>HKCU\Software\厂商</code>、<code>HKLM\SOFTWARE\厂商</code>、<code>HKLM\SOFTWARE\WOW6432Node\厂商</code></td><td>不会</td></tr>
+<tr><td>开机自启</td><td><code>…\CurrentVersion\Run</code>、<code>RunOnce</code>（HKCU / HKLM / WOW6432Node）；开关在 <code>…\Explorer\StartupApproved\Run</code></td><td class="no">会：每次登录</td></tr>
+<tr><td>启动文件夹</td><td><code>shell:startup</code>、<code>shell:common startup</code></td><td class="no">会：每次登录</td></tr>
+<tr><td>服务</td><td><code>HKLM\SYSTEM\CurrentControlSet\Services\服务名</code></td><td class="no">会：登录之前就运行</td></tr>
+<tr><td>计划任务</td><td>任务计划程序库；文件在 <code>C:\Windows\System32\Tasks\路径</code></td><td class="no">会：到点或遇到事件</td></tr>
+<tr><td>PATH 条目</td><td>用户：<code>HKCU\Environment</code> 的 Path；系统：<code>HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment</code></td><td>不会</td></tr>
+<tr><td>应用包</td><td><code>C:\Program Files\WindowsApps\包全名</code>（由系统管理）</td><td>不会</td></tr>
+</table></div></div>
+
+<div class="layer"><div class="tag" style="background:var(--dblue)">深层<small>第 3 层</small></div><div class="body">
+<b>硬盘上真正的家当。</b>体积最大，也最可能藏着你舍不得的东西（存档、聊天记录、登录状态）。
+<table>
+<tr><th>种类</th><th>真实位置</th><th>里面通常是</th></tr>
+<tr><td rowspan="2">文件夹</td><td><code>C:\Program Files</code>、<code>(x86)</code>、<code>%LOCALAPPDATA%\Programs</code></td><td>程序本体</td></tr>
+<tr><td><code>%APPDATA%</code>（Roaming）、<code>%LOCALAPPDATA%</code>、<code>LocalLow</code>、<code>%ProgramData%</code>、<code>%USERPROFILE%\.名字</code>、文档</td><td>设置、缓存、存档、命令行工具的配置</td></tr>
+<tr><td>WSL 发行版</td><td><code>HKCU\…\Lxss\{编号}</code> 登记 → 某个目录下的 <code>ext4.vhdx</code></td><td>一整台 Linux</td></tr>
+</table></div></div>
+
+<div class="layer"><div class="tag" style="background:var(--purple)">核心<small>第 4 层</small></div><div class="body">
+<b>内核里的驱动，权限比管理员还高。</b>登记也在 <code>Services</code> 下，但类型是内核驱动或文件系统驱动；安装包另有一份备份在 <code>C:\Windows\System32\DriverStore</code>。删错可能开不了机。
+</div></div>
+
+<div class="layer"><div class="tag" style="background:#3B1530">横切<small>不分深浅</small></div><div class="body">
+<b>改变网络走向和“信任谁”的痕迹。</b>不会让软件复活，但会一直影响网络：<code>C:\Windows\System32\drivers\etc\hosts</code> 里的条目，<code>HKLM\SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules</code> 里针对某个程序的规则。
+</div></div>
+
+<div class="box try"><b>自己动手：看看你电脑上有多少“户口”</b>
+<pre><code>Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
+  'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*',
+  'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' |
+  Where-Object DisplayName | Select-Object DisplayName, Publisher | Sort-Object DisplayName</code></pre>
+<p>“设置 → 应用”的列表就是这样读出来的。它不扫描硬盘：登记删了，列表里就没了，但文件都还在。</p>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="pipeline"><span class="no">2</span>整条流水线</h2>
+<p>从你输入关键词，到浏览器里出现报告，数据走了下面这条路。注意中间那条分界线：左边在 PowerShell 里跑，右边在浏览器里跑。</p>
+
+<svg viewBox="0 0 1000 430" xmlns="http://www.w3.org/2000/svg" font-family="Microsoft YaHei, sans-serif" role="img" aria-label="根系探测器数据流">
+  <rect width="1000" height="430" fill="#070a17"/>
+  <text x="20" y="30" fill="#29ADFF" font-size="15" font-weight="bold">PowerShell 5.1（只读采集）</text>
+  <text x="620" y="30" fill="#FFEC27" font-size="15" font-weight="bold">浏览器（判断 + 画面）</text>
+  <line x1="590" y1="14" x2="590" y2="416" stroke="#5F574F" stroke-width="2" stroke-dasharray="6 6"/>
+  <g font-size="14">
+    <rect x="20" y="50" width="250" height="56" fill="#121a36" stroke="#29ADFF" stroke-width="2"/>
+    <text x="34" y="74" fill="#FFF1E8" font-weight="bold">Probe.ps1</text>
+    <text x="34" y="95" fill="#C2C3C7" font-size="12">问关键词 · 拆词 · 计时</text>
+
+    <rect x="20" y="130" width="250" height="78" fill="#121a36" stroke="#29ADFF" stroke-width="2"/>
+    <text x="34" y="154" fill="#FFF1E8" font-weight="bold">Get-RootProbeRecords</text>
+    <text x="34" y="175" fill="#C2C3C7" font-size="12">翻十七种位置，每处一条记录</text>
+    <text x="34" y="194" fill="#C2C3C7" font-size="12">约 3000 条 · 20 秒</text>
+
+    <rect x="20" y="232" width="250" height="56" fill="#121a36" stroke="#29ADFF" stroke-width="2"/>
+    <text x="34" y="256" fill="#FFF1E8" font-weight="bold">Add-ProbeDetails</text>
+    <text x="34" y="277" fill="#C2C3C7" font-size="12">沾边的文件夹算大小 · 谁在运行</text>
+
+    <rect x="20" y="312" width="250" height="56" fill="#121a36" stroke="#29ADFF" stroke-width="2"/>
+    <text x="34" y="336" fill="#FFF1E8" font-weight="bold">Get-GlobalChecks</text>
+    <text x="34" y="357" fill="#C2C3C7" font-size="12">代理 · hosts 行数 · 是否管理员</text>
+
+    <rect x="320" y="170" width="240" height="110" fill="#121a36" stroke="#FFA300" stroke-width="2"/>
+    <text x="334" y="194" fill="#FFF1E8" font-weight="bold">Render-Report.ps1</text>
+    <text x="334" y="216" fill="#C2C3C7" font-size="12">report-template.html</text>
+    <text x="334" y="235" fill="#C2C3C7" font-size="12">  ← probe.js  ← report.js</text>
+    <text x="334" y="254" fill="#C2C3C7" font-size="12">  ← JSON 数据（"&lt;/" 转义）</text>
+    <text x="334" y="272" fill="#FFA300" font-size="12">= 一个独立的 .html 文件</text>
+
+    <rect x="620" y="60" width="350" height="96" fill="#121a36" stroke="#FFEC27" stroke-width="2"/>
+    <text x="634" y="84" fill="#FFF1E8" font-weight="bold">probe.js · attribute()</text>
+    <text x="634" y="106" fill="#C2C3C7" font-size="12">找家（锚点）→ 认亲（签名者）→ 逐条定性</text>
+    <text x="634" y="125" fill="#C2C3C7" font-size="12">→ 交叉核对 → 风险 + 命令</text>
+    <text x="634" y="144" fill="#C2C3C7" font-size="12">certain 已核实 / likely 待核对 / mismatch 不是它</text>
+
+    <rect x="620" y="180" width="350" height="64" fill="#121a36" stroke="#FFEC27" stroke-width="2"/>
+    <text x="634" y="204" fill="#FFF1E8" font-weight="bold">summarize() · buildPlan()</text>
+    <text x="634" y="226" fill="#C2C3C7" font-size="12">按层统计 · 最深扎到哪层 · 清理路线</text>
+
+    <rect x="620" y="268" width="350" height="100" fill="#121a36" stroke="#FFEC27" stroke-width="2"/>
+    <text x="634" y="292" fill="#FFF1E8" font-weight="bold">report.js · RootReport.render()</text>
+    <text x="634" y="314" fill="#C2C3C7" font-size="12">根系图（SVG）· 认亲依据 · 逐条档案</text>
+    <text x="634" y="333" fill="#C2C3C7" font-size="12">清理路线 · 名字像它却不是它 · 查了哪里</text>
+    <text x="634" y="352" fill="#C2C3C7" font-size="12">保存为图片：SVG → canvas → PNG</text>
+  </g>
+  <g stroke="#C2C3C7" stroke-width="2" fill="none" marker-end="url(#ar)">
+    <path d="M145 106 V128"/><path d="M145 208 V230"/><path d="M145 288 V310"/>
+    <path d="M270 340 H300 V250 H318"/>
+    <path d="M560 225 H590 V108 H618"/>
+    <path d="M795 156 V178"/><path d="M795 244 V266"/>
+  </g>
+  <defs><marker id="ar" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#C2C3C7"/></marker></defs>
+  <text x="20" y="404" fill="#83769C" font-size="12">采集只回答“哪里有什么”，不做任何判断；判断全部在 probe.js，可以脱离 Windows 在 Node 里测试。</text>
+</svg>
+
+<div class="box why"><b>为什么拆成“PowerShell 采集 + JS 判断”</b>
+<p><b>采集必须在 PowerShell。</b>注册表、服务、计划任务、Authenticode 签名、AppX 包，这些都是 Windows 原生能力。PowerShell 5.1 每台 Windows 自带，不用装任何东西，符合 iBox 零依赖的约束。</p>
+<p><b>判断放在 JS。</b>报告必须是一个能离线打开、能直接发给别人的单文件，判断逻辑跟着报告走最自然。更重要的是，<code>probe.js</code> 不碰 DOM，Node 里 <code>require</code> 就能跑，误判可以写成测试用例固定下来（见第 13 节）。</p>
+<p><b>为什么数据不在 PowerShell 里先判断好？</b>快照对比要用同一份原始记录，而且“认亲”规则改了以后，老报告重新打开不用重新采集。原始数据保持中立，判断是可以替换的一层。</p>
+</div>
+
+<h3>入口：Probe.ps1</h3>
+<pre><code><span class="c"># 关键词拆法与 probe.js 的 parseKeywords 保持一致：空格、逗号、竖线分隔，至少两个字</span>
+$words = @($Keyword -split <span class="s">'[\s,，|]+'</span> | Where-Object { $_.Length -ge 2 })
+$progress = { param($m) Write-Host (<span class="s">'    {0,5:n0}s  {1}'</span> -f $sw.Elapsed.TotalSeconds, $m) -ForegroundColor DarkGray }
+$records = <span class="h">Get-RootProbeRecords</span> -Progress $progress -Keywords $words
+<span class="h">Add-ProbeDetails</span> $records
+$global = <span class="h">Get-GlobalChecks</span>
+$data = [ordered]@{ mode = <span class="s">'probe'</span>; keyword = $Keyword; generatedAt = …; global = $global; records = $records }
+$out = <span class="h">Write-RootProbeReport</span> (ConvertTo-SafeJson $data) $Keyword -NoOpen:$NoOpen</code></pre>
+<p class="src">来源：<a href="../../../src/ibox/data/tools/root-probe/src/Probe.ps1">Probe.ps1</a>（节选）</p>
+<p>关键词在两边各拆一次，规则必须一致：PowerShell 用它决定“哪些记录值得多花时间细看”，JS 用它做真正的认亲。</p>
+
+<h3>装配：Render-Report.ps1</h3>
+<pre><code>$html = $template.Replace(<span class="s">'/*PROBE_JS*/'</span>, $probeJs).Replace(<span class="s">'/*REPORT_JS*/'</span>, $reportJs).Replace(<span class="s">'/*PROBE_DATA*/'</span>, $dataJson)
+
+function ConvertTo-SafeJson($obj) {
+  <span class="c"># 内联进 &lt;script&gt; 时，"&lt;/" 会提前结束脚本标签，换成等价的 "&lt;\/"</span>
+  ($obj | ConvertTo-Json -Depth 8 -Compress).Replace(<span class="s">'&lt;/'</span>, <span class="s">'&lt;\/'</span>)
+}</code></pre>
+<p>两个细节值得记住：</p>
+<ul class="tight">
+  <li><b>替换顺序</b>：先塞代码，最后塞数据。反过来的话，如果某条登记的名字里恰好含有 <code>/*REPORT_JS*/</code>，就会被当成占位符替换掉。测试里专门检查了三个占位符在模板里各出现一次、且不出现在 JS 源码里。</li>
+  <li><b><code>&lt;/</code> 转义</b>：浏览器解析 HTML 时，只要在 <code>&lt;script&gt;</code> 里看到 <code>&lt;/script</code> 就会结束脚本，不管它是不是在字符串里。在 JSON 字符串里 <code>\/</code> 和 <code>/</code> 等价，所以这样换不改变数据。</li>
+</ul>
+
+<!-- ============================================================ -->
+<h2 id="record"><span class="no">3</span>一条记录长什么样</h2>
+<p>不管是注册表值、服务还是文件夹，收集器都把它整理成同一种格式（schema 2）。下面是 2026-12-03 在作者电脑上勘探 <code>logi</code> 时采到的真实一条：</p>
+<pre><code>{
+  "kind": "run",                                  <span class="c">// 种类：开机自启（Run 键）</span>
+  "name": "Logitech Download Assistant",
+  "location": "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run",   <span class="c">// 精确的登记位置：哪个键</span>
+  "valueName": "Logitech Download Assistant",     <span class="c">// 键下面的哪个值</span>
+  "command": "C:\\Windows\\system32\\rundll32.exe C:\\Windows\\System32\\LogiLDA.dll,LogiFetch",
+  <span class="h">"host": "rundll32.exe",</span>                         <span class="c">// 命令经由的宿主程序</span>
+  <span class="h">"target": "C:\\Windows\\System32\\LogiLDA.dll",</span> <span class="c">// 穿过宿主之后，真正被运行的文件</span>
+  "exists": true,
+  "signer": "Logitech",                           <span class="c">// 签名者</span>
+  "sig": "WHQL",                                  <span class="c">// 签名状态：驱动认证代签（见第 6 节）</span>
+  "details": {                                    <span class="c">// 给人看的：中文标签 → 值</span>
+    "什么时候运行": "任何用户登录时",
+    "完整命令": "C:\\Windows\\system32\\rundll32.exe C:\\Windows\\System32\\LogiLDA.dll,LogiFetch",
+    "任务管理器\"启动应用\"开关": "没有记录（默认启用）"
+  },
+  "extra": {}                                     <span class="c">// 给认亲和命令生成用的机器字段</span>
+}</code></pre>
+<table>
+<tr><th>字段</th><th>为什么需要它</th></tr>
+<tr><td><code>location</code> + <code>valueName</code></td><td>回答“它到底登记在哪”。Run 键下可能有十几个值，只写键路径就分不清是哪一项，删除命令也会误删整个键。旧版只记了键，于是同一个 Run 键下的两个软件在快照对比里被当成同一条。</td></tr>
+<tr><td><code>host</code> / <code>target</code></td><td>回答“它真正运行的是什么”。没有这两个字段，系统程序 <code>rundll32.exe</code> 的微软签名会被拿去认亲（第 5 节）。</td></tr>
+<tr><td><code>signer</code> / <code>sig</code></td><td>认亲最硬的证据。</td></tr>
+<tr><td><code>details</code></td><td>回答“它登记了什么”。中文标签直接显示在档案卡里，所以收集器写的时候就用人话。</td></tr>
+<tr><td><code>extra</code></td><td>判断层要用、但不必给人看的字段：发布者、安装位置、MSI 产品码、服务名、计划任务路径、防火墙规则编号……</td></tr>
+</table>
+
+<!-- ============================================================ -->
+<h2 id="collect"><span class="no">4</span>收集器逐段拆</h2>
+<p><a href="../../../src/ibox/data/tools/root-probe/src/Collect-Footprints.ps1">Collect-Footprints.ps1</a> 的主体是 <code>Get-RootProbeRecords</code>：十七段几乎同样结构的代码，每段“读一种位置 → 每处调用一次 <code>New-Record</code>”。下面按段拆开。每段都附一条你可以自己在 PowerShell 里敲的命令，结果应该和报告里的一致。</p>
+
+<h3 id="c-reg">4.1 只读打开注册表</h3>
+<pre><code>$script:Hives = @{
+  <span class="s">'HKCU'</span> = [Microsoft.Win32.Registry]::CurrentUser
+  <span class="s">'HKLM'</span> = [Microsoft.Win32.Registry]::LocalMachine
+  <span class="s">'HKCR'</span> = [Microsoft.Win32.Registry]::ClassesRoot
+}
+function Open-RegKey([string]$path) {
+  <span class="c"># 路径写成 "HKCU\Software\..."；OpenSubKey 的第二个参数 $false 表示只读</span>
+  $parts = $path -split <span class="s">'\\'</span>, 2
+  $root = $script:Hives[$parts[0]]
+  if (-not $root -or $parts.Count -lt 2) { return $null }
+  try { return $root.<span class="h">OpenSubKey($parts[1], $false)</span> } catch { return $null }
+}</code></pre>
+<p>PowerShell 自带 <code>HKLM:\</code> 这样的注册表驱动器，写起来更顺手，但它每读一个键都要包装成对象，三千条下来要慢好几倍。这里直接用 .NET 的 <code>RegistryKey</code>。<b>第二个参数 <code>$false</code> 就是“只读”的保证</b>：以这种方式打开的键，任何写操作都会抛异常。</p>
+<div class="box why"><b>三个“根”的关系</b>
+<p><code>HKCU</code>（当前用户）只属于你；<code>HKLM</code>（本机）属于整台电脑，改它要管理员；<code>HKCR</code> 是一个<b>合并视图</b>：系统把 <code>HKLM\SOFTWARE\Classes</code> 和 <code>HKCU\Software\Classes</code> 叠在一起给你看，同名时用户的优先。所以收集右键菜单时分别读 HKCU 和 HKLM 的 Classes，能知道它登记在哪一边；查一个类型名最终指向什么时才读 HKCR。</p>
+</div>
+
+<h3 id="c-uninstall">4.2 卸载登记（户口）</h3>
+<pre><code>foreach ($root in <span class="s">'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall'</span>,
+                  <span class="s">'HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall'</span>,
+                  <span class="s">'HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall'</span>) {
+  foreach ($sub in Get-SubKeyNames $root) {
+    $p = Get-RegValues "$root\$sub"
+    if (-not $p[<span class="s">'DisplayName'</span>]) { continue }
+    $cmd = …$p[<span class="s">'UninstallString'</span>]…
+    $r = Resolve-CommandTarget $cmd
+    $isMsi = ($p[<span class="s">'WindowsInstaller'</span>] -eq 1) -or ($r.host -eq <span class="s">'msiexec.exe'</span>)
+    <span class="c"># MSI 的卸载命令只是"msiexec /x {产品码}"，真正属于软件的文件要看它登记的图标</span>
+    <span class="h">if ((-not $target -or $isMsi) -and $icon -and $icon -notmatch 'msiexec\.exe$') { $target = Expand-FilePath $icon }</span>
+    …</code></pre>
+<p>三个位置对应三种安装：64 位全机、32 位全机（被系统重定向到 <code>WOW6432Node</code>）、只为当前用户。没有 <code>DisplayName</code> 的子键是安装程序的内部记录，“设置 → 应用”也不显示它们，这里跳过。</p>
+<p>用 Windows Installer（MSI）装的软件，卸载命令是 <code>MsiExec.exe /X{17605EFD-…}</code>，里面没有任何属于这个软件的文件。如果拿它去验签名，验到的是微软的 <code>msiexec.exe</code>。所以 MSI 登记改看 <code>DisplayIcon</code>：图标通常就是软件自己的主程序。</p>
+<div class="box try"><b>自己动手</b>
+<pre><code>reg.exe query "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall" /s /f "DisplayName" | Select-Object -First 20</code></pre>
+<p>挑一个子键，再 <code>reg.exe query "完整路径"</code>，对照报告里这条档案的“登记了什么”。</p>
+</div>
+
+<h3 id="c-regkey">4.3 注册表里的厂商键</h3>
+<p>软件把设置写在 <code>Software\厂商名</code> 下。收集器把 <code>HKCU\Software</code>、<code>HKLM\SOFTWARE</code>、<code>HKLM\SOFTWARE\WOW6432Node</code> 下的每个子键都记一条，顺手数出下面有几个子项、几个值，让你在动手前知道它有多大。<code>Classes</code>、<code>Microsoft</code>、<code>Policies</code> 这几个是系统自己的，跳过。</p>
+<div class="box why"><b>WOW6432Node 是什么</b>
+<p>64 位 Windows 上运行的 32 位程序，以为自己在写 <code>HKLM\SOFTWARE\厂商</code>，实际被系统悄悄转到了 <code>HKLM\SOFTWARE\WOW6432Node\厂商</code>。这叫注册表重定向。所以同一个厂商可能在两个地方各有一份设置，清理时两处都要看。</p>
+</div>
+
+<h3 id="c-run">4.4 开机自启：Run 键与启动文件夹</h3>
+<pre><code>$approved = <span class="s">'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved'</span>
+foreach ($pair in @(
+    @(<span class="s">'HKCU\Software\Microsoft\Windows\CurrentVersion\Run'</span>, "HKCU\$approved\Run", <span class="s">'你每次登录时'</span>),
+    @(<span class="s">'HKCU\…\RunOnce'</span>, $null, <span class="s">'你下次登录时运行一次，然后系统删掉这一项'</span>),
+    @(<span class="s">'HKLM\…\Run'</span>, "HKLM\$approved\Run", <span class="s">'任何用户登录时'</span>),
+    …)) {
+  foreach ($v in $vals.Keys) {
+    $state = if ($pair[1]) { <span class="h">Get-StartupApproval</span> $pair[1] $v } else { $null }
+    & $add (New-Record -Kind <span class="s">'run'</span> -Name $v -Location $root <span class="h">-ValueName $v</span> -Command $cmd …)
+  }
+}
+
+function Get-StartupApproval([string]$key, [string]$name) {
+  <span class="c"># 任务管理器"启动应用"页的开关存在 StartupApproved 下：第一个字节为奇数表示被禁用</span>
+  $bytes = Get-RegValue $key $name
+  if (-not ($bytes -is [byte[]]) -or $bytes.Length -lt 1) { return $null }
+  if ($bytes[0] % 2 -eq 1) { return <span class="s">'已禁用'</span> } else { return <span class="s">'已启用'</span> }
+}</code></pre>
+<p>这里藏着一个很多人不知道的事实：<b>在任务管理器里“禁用”一个启动项，并不会删除 Run 键里的那一行</b>。资源管理器另外在 <code>StartupApproved\Run</code> 下记一个同名的二进制值，第一个字节是 <code>02</code> 就运行，<code>03</code> 就跳过。所以报告把两者分开显示：“登记在 Run 键”和“任务管理器开关：已禁用”。</p>
+<p>启动文件夹里多是 <code>.lnk</code> 快捷方式。读取它用的是 <code>WScript.Shell</code> 的 <code>CreateShortcut</code>：名字听起来像“创建”，其实只要不调用 <code>Save()</code>，它就只是把文件读进来。</p>
+<div class="box try"><b>自己动手</b>
+<pre><code>reg.exe query "HKCU\Software\Microsoft\Windows\CurrentVersion\Run"
+reg.exe query "HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"</code></pre>
+<p>在任务管理器里把某个启动项关掉再打开，重新运行第二条命令，看那个值的第一个字节怎么变。</p>
+</div>
+
+<h3 id="c-service">4.5 服务与驱动</h3>
+<pre><code>foreach ($s in Get-CimInstance Win32_Service -ErrorAction SilentlyContinue) {
+  $cmd = $s.PathName
+  $dll = $null
+  <span class="h">if ($cmd -imatch 'svchost\.exe') { $dll = Get-RegValue "HKLM\SYSTEM\CurrentControlSet\Services\$($s.Name)\Parameters" 'ServiceDll' }</span>
+  …
+  if ($dll) {
+    $rec = New-Record -Kind <span class="s">'service'</span> … -Target (Expand-FilePath $dll)
+    $rec.host = <span class="s">'svchost.exe'</span>
+  }
+}
+foreach ($d in Get-CimInstance Win32_SystemDriver …) { … -Kind <span class="s">'driver'</span> … }</code></pre>
+<p>服务和驱动登记在同一个地方：<code>HKLM\SYSTEM\CurrentControlSet\Services\名字</code>。区别在 <code>Type</code> 值：内核驱动是 1，文件系统驱动是 2，独立进程的服务是 16，共享进程的服务是 32。CIM 的 <code>Win32_Service</code> 和 <code>Win32_SystemDriver</code> 已经替我们分好了类。</p>
+<p>很多服务的命令行是 <code>C:\Windows\system32\svchost.exe -k netsvcs</code>：svchost 是一个“空壳宿主”，真正干活的 DLL 登记在 <code>Services\名字\Parameters\ServiceDll</code>。不读这个值，所有借 svchost 运行的服务看起来都是微软的。</p>
+<p>启动方式的五个取值，按启动先后排：<code>Boot</code>（内核刚加载时）→ <code>System</code> → <code>Auto</code>（开机自动）→ <code>Manual</code>（有人需要时）→ <code>Disabled</code>。</p>
+<div class="box try"><b>自己动手</b>
+<pre><code>sc.exe qc Dnscache
+reg.exe query "HKLM\SYSTEM\CurrentControlSet\Services\Dnscache\Parameters" /v ServiceDll</code></pre>
+<p>第一条显示它运行的是 svchost，第二条才告诉你真正的代码在 <code>dnsrslvr.dll</code>。</p>
+</div>
+
+<h3 id="c-task">4.6 计划任务</h3>
+<pre><code>foreach ($t in $tasks) {
+  foreach ($a in $t.Actions) {
+    if ($a.Execute) { $exec = $a.Execute; $taskArgs = $a.Arguments; break }
+    <span class="h">if ($a.ClassId) { $comDll = Get-RegValue "HKCR\CLSID\$($a.ClassId)\InprocServer32"; … }</span>
+  }
+  $triggers = @($t.Triggers | … | ForEach-Object { <span class="h">Get-TriggerText</span> $_ })
+  $fullPath = $t.TaskPath + $t.TaskName
+  $details = [ordered]@{
+    <span class="s">'什么时候运行'</span> = …; <span class="s">'运行的命令'</span> = …; <span class="s">'以谁的身份运行'</span> = $t.Principal.UserId
+    <span class="s">'权限'</span> = $(if ([string]$t.Principal.RunLevel -eq <span class="s">'Highest'</span>) { <span class="s">'以最高权限运行（管理员级）'</span> } else { <span class="s">'普通权限'</span> })
+    <span class="s">'任务文件'</span> = (Join-Path $env:SystemRoot (<span class="s">'System32\Tasks'</span> + $fullPath))
+  }
+  …</code></pre>
+<p>计划任务的“动作”有两种：运行一个程序（<code>Execute</code>），或者调用一个 COM 组件（<code>ClassId</code>）。后者要再去 <code>HKCR\CLSID\{编号}\InprocServer32</code> 查到它对应的 DLL。触发器被翻译成人话：“用户登录时”“每天 09:00，之后每隔 1 小时重复”。</p>
+<p>软件的自动更新器很爱藏在这里。你卸载了主程序，更新器到点醒来，发现“软件不见了”，就把它重新装回来。这就是“卸载后又复活”最常见的原因。</p>
+<div class="box try"><b>自己动手</b>
+<pre><code>Get-ScheduledTask | Where-Object TaskPath -notlike '\Microsoft\*' | Select-Object TaskPath, TaskName, State</code></pre>
+<p>排除微软自己的任务之后，剩下的基本都是第三方软件留下的。</p>
+</div>
+
+<h3 id="c-surface">4.7 地表四件：右键菜单、文件关联、网址协议、快捷方式</h3>
+<h4>右键菜单：两种实现</h4>
+<pre><code>foreach ($verb in Get-SubKeyNames "$base\shell") {               <span class="c"># 简单菜单项：一行命令</span>
+  $cmd = Get-RegValue "$base\shell\$verb\command"
+  …
+}
+foreach ($h in Get-SubKeyNames "$base\<span class="h">shellex\ContextMenuHandlers</span>") {   <span class="c"># 外壳扩展：一个 DLL</span>
+  $clsid = Get-RegValue "$base\shellex\ContextMenuHandlers\$h"
+  $dll = if ($clsid) { Get-RegValue "HKCR\CLSID\$clsid\InprocServer32" }
+  …
+}</code></pre>
+<p><code>shell\动词\command</code> 是最简单的方式，点一下运行一行命令。<code>shellex</code> 下的“外壳扩展”则是一个 COM DLL：你每次右键，资源管理器都会把它<b>加载进自己的进程</b>。右键菜单弹出得慢、资源管理器莫名崩溃，常常就是某个外壳扩展的锅。所以报告把它标成“会自己醒来”，风险等级也比简单菜单项高。</p>
+<h4>文件关联：三级路标</h4>
+<p>双击 <code>a.txt</code> 时，系统先看 <code>FileExts\.txt\UserChoice</code> 里你选过的类型名（ProgId，比如 <code>txtfile</code>），再去 <code>HKCR\txtfile\shell\open\command</code> 找打开命令。收集器只记你本人选过的（有 UserChoice 的），因为系统默认关联不属于任何第三方软件。</p>
+<h4>网址协议：URL Protocol</h4>
+<p>任何 Classes 下的键，只要带一个名叫 <code>URL Protocol</code> 的值，它的名字就成了一个网址前缀。浏览器里点 <code>steam://</code>、<code>zoommtg:</code> 时，系统就运行它的 <code>shell\open\command</code>。网页也能借这条路把软件叫醒，所以算“会自己醒来”。</p>
+<div class="box try"><b>自己动手</b>
+<pre><code>Get-ChildItem Registry::HKEY_CURRENT_USER\Software\Classes |
+  Where-Object { $_.GetValue('URL Protocol') -ne $null } | Select-Object PSChildName</code></pre>
+</div>
+
+<h3 id="c-folder">4.8 文件夹</h3>
+<pre><code>$folderRoots = @(
+  @($env:ProgramFiles, <span class="s">'program'</span>, <span class="s">'Program Files：64 位程序的本体'</span>),
+  @(${env:ProgramFiles(x86)}, <span class="s">'program'</span>, …),
+  @((Join-Path $env:ProgramFiles <span class="s">'Common Files'</span>), <span class="h">'shared'</span>, <span class="s">'Common Files：几个程序共用的组件'</span>),
+  @($env:ProgramData, <span class="s">'machinedata'</span>, …),
+  @($env:APPDATA, <span class="s">'userdata'</span>, <span class="s">'AppData\Roaming：你的设置（会随账户漫游）'</span>),
+  @($env:LOCALAPPDATA, <span class="s">'userdata'</span>, <span class="s">'AppData\Local：只在这台电脑上的数据和缓存'</span>),
+  @((Join-Path $env:LOCALAPPDATA <span class="s">'Programs'</span>), <span class="s">'program'</span>, …),
+  @($env:USERPROFILE, <span class="s">'dotfolder'</span>, <span class="s">'用户目录里以点开头的文件夹：命令行工具的配置'</span>),
+  @($docs, <span class="s">'documents'</span>, …))
+…
+if ($d.Attributes -band [IO.FileAttributes]::<span class="h">ReparsePoint</span>) { continue }</code></pre>
+<p>每个根目录带一个 <code>area</code> 标签，这个标签后面决定风险：<code>program</code> 交给卸载程序，<code>userdata</code> 先备份，<code>shared</code> 不要手动删。</p>
+<p><b>跳过重解析点</b>（ReparsePoint）：符号链接和目录联接会把你带到别的地方，有的甚至指回自己的上级，跟着走会死循环或者重复计数。</p>
+<p>文件夹只记一层子目录的名字，不往下数。只有名字和关键词沾边的，才在 <code>Add-ProbeDetails</code> 里用 <code>Measure-Folder</code> 细看：用一个栈做深度优先遍历，最多数 40000 个文件或 4 秒，超出就标“以上”。没有用 <code>Get-ChildItem -Recurse</code>，因为它遇到没权限的子目录会刷一屏错误，而且无法中途停下。</p>
+
+<h3 id="c-path">4.9 PATH、应用包、WSL</h3>
+<h4>PATH：读原文，不读展开后的值</h4>
+<pre><code>$raw = [string]$k.GetValue(<span class="s">'Path'</span>, <span class="s">''</span>, [Microsoft.Win32.RegistryValueOptions]::<span class="h">DoNotExpandEnvironmentNames</span>)</code></pre>
+<p>PATH 在注册表里的类型是 <code>REG_EXPAND_SZ</code>，里面可以写 <code>%USERPROFILE%\bin</code>。默认读取会自动展开成真实路径，你就看不出原文是怎么写的了，删除时也对不上。所以这里显式要求不展开，再自己展开一份用来判断文件夹还在不在。</p>
+<h4>应用包</h4>
+<p>商店应用和 MSIX 不走 Uninstall 登记，由 <code>Get-AppxPackage</code> 列出。<code>SignatureKind = System</code> 的是 Windows 自带的，框架包（运行库）不属于任何具体软件，都跳过。应用包安装时系统已经验过签名，所以签名状态直接记成 <code>Package</code>，发布者从证书主题里取 <code>O=</code> 字段。</p>
+<h4>WSL</h4>
+<p>每个 Linux 发行版登记在 <code>HKCU\Software\Microsoft\Windows\CurrentVersion\Lxss\{编号}</code>，<code>BasePath</code> 指向一个目录，里面的 <code>ext4.vhdx</code> 就是整台 Linux 的虚拟硬盘。Docker Desktop 会建自己的发行版，往往是它最大的一条根。</p>
+<div class="box try"><b>自己动手</b>
+<pre><code>[Environment]::GetEnvironmentVariable('Path', 'User') -split ';'
+wsl.exe --list --verbose</code></pre>
+</div>
+
+<h3 id="c-edge">4.10 横切：hosts 与防火墙</h3>
+<p><b>hosts</b> 逐行读取，去掉 <code>#</code> 后的注释，一行可以有多个网址，每个网址记一条，并记下行号，删除时能准确定位。</p>
+<p><b>防火墙规则</b>没有用 <code>Get-NetFirewallRule</code>，它要几十秒；而是直接读注册表 <code>FirewallRules</code> 键。每个值是一条规则，格式是用竖线分隔的 <code>键=值</code>：</p>
+<pre><code>v2.31|Action=Allow|Active=TRUE|Dir=In|Protocol=6|Profile=Private|<span class="h">App=C:\Program Files\Logi\LogiPluginService\LogiPluginService.exe</span>|Name=Logi Plugin Service|</code></pre>
+<p>只收带 <code>App=</code> 的规则（针对某个程序的），按竖线拆开就得到方向、动作、协议、端口。同一个键可能出现多次（比如多个端口），代码里用逗号合并。</p>
+
+<!-- ============================================================ -->
+<h2 id="host"><span class="no">5</span>穿过宿主程序</h2>
+<p>这是整个工具里最关键的一步，也是旧版最大的漏洞。</p>
+<div class="box bug"><b>旧版的误判</b>
+<p>罗技的自启项长这样：<code>C:\Windows\system32\rundll32.exe C:\Windows\System32\LogiLDA.dll,LogiFetch</code>。旧版取命令里的第一个文件 <code>rundll32.exe</code> 去验签名，得到“Microsoft Windows”，然后判断“这条自启运行的是 Windows 自带的程序，归属不明”。真正属于罗技的 <code>LogiLDA.dll</code> 根本没被看一眼。</p>
+</div>
+<p>Windows 里有一批“宿主程序”：它们自己不干活，只负责把参数里的东西跑起来。不穿过它们，就会拿微软的签名去认亲。</p>
+<table>
+<tr><th>宿主</th><th>命令长什么样</th><th>真正的目标在</th></tr>
+<tr><td><code>rundll32.exe</code></td><td><code>rundll32 X.dll,入口函数</code></td><td>逗号前的 DLL</td></tr>
+<tr><td><code>msiexec.exe</code></td><td><code>MsiExec.exe /X{产品码}</code></td><td>没有文件，只有产品码</td></tr>
+<tr><td><code>cmd.exe</code></td><td><code>cmd /c set A=1 &amp;&amp; "D:\x\start.bat"</code></td><td>跳过 set/cd/echo 后的第一个程序</td></tr>
+<tr><td><code>powershell.exe</code></td><td><code>powershell -File x.ps1</code></td><td><code>-File</code> 后面的脚本</td></tr>
+<tr><td><code>regsvr32</code> / <code>wscript</code> / <code>mshta</code></td><td><code>wscript.exe "C:\Tools\job.vbs" /quiet</code></td><td>像文件路径的那个参数</td></tr>
+<tr><td><code>svchost.exe</code></td><td><code>svchost.exe -k netsvcs</code></td><td>注册表里的 <code>ServiceDll</code>（见 4.5）</td></tr>
+</table>
+<pre><code>function Resolve-CommandTarget([string]$command, [int]$depth = 0) {
+  $result = @{ target = $null; host = $null; productCode = $null }
+  $first = Get-LeadingPath $command
+  $leaf = [IO.Path]::GetFileName($first).ToLowerInvariant()
+  if ($leaf -notin $script:HostPrograms -or <span class="h">$depth -gt 1</span>) { return $result }   <span class="c"># 不是宿主就到此为止</span>
+  $result.host = $leaf
+  <span class="c"># 去掉命令开头的宿主程序本身，剩下的就是它的参数</span>
+  …
+  switch ($leaf) {
+    <span class="s">'msiexec.exe'</span>  { if ($rest -match <span class="s">'\{[0-9A-Fa-f-]{36}\}'</span>) { $result.productCode = $Matches[0].ToUpperInvariant() } }
+    <span class="s">'rundll32.exe'</span> { … $inner = 逗号前的 DLL … }
+    { $_ -in <span class="s">'cmd.exe'</span>, <span class="s">'conhost.exe'</span> } {
+      <span class="c"># cmd /c 后面可能是几条用 &amp; 或 &amp;&amp; 连起来的命令；跳过 set、cd、echo 这类 cmd 自带的命令，取第一个真正的程序</span>
+      foreach ($seg in ($r -split <span class="s">'\s*&amp;&amp;?\s*'</span>)) {
+        if (-not $seg -or $seg -match <span class="s">'^(set|cd|chdir|echo|title|pushd|popd|rem|exit)(\s|$)'</span>) { continue }
+        $sub = <span class="h">Resolve-CommandTarget $seg ($depth + 1)</span>   <span class="c"># 递归：cmd 里可能又套了一层宿主</span>
+        …
+      }
+    }
+    …
+  }
+}</code></pre>
+<p class="src">来源：<a href="../../../src/ibox/data/tools/root-probe/src/Collect-Footprints.ps1">Collect-Footprints.ps1</a> 的 <code>Resolve-CommandTarget</code>（节选）</p>
+<p>几个容易踩的坑，代码里都处理了：</p>
+<ul class="tight">
+  <li><b>路径里有空格却没加引号</b>：<code>C:\Program Files\Array Networks\SSL VPN Client\WebVPN.exe /Resume</code>。按空格切会得到 <code>C:\Program</code>。<code>Get-LeadingPath</code> 改为“一直取到 <code>.exe</code>/<code>.dll</code> 等扩展名为止”。</li>
+  <li><b>不是路径的东西长得像路径</b>：<code>cmd /k set PATH=E:\VMware\;%PATH% &amp;&amp; vctl.exe</code>。旧版把 <code>set PATH=E:\VMware\;%PATH%</code> 当成了文件。现在路径里不允许出现 <code>; = | &lt; &gt;</code>，<code>set</code> 开头的段整段跳过。</li>
+  <li><b>递归深度</b>：<code>$depth -gt 1</code> 就停，防止 <code>cmd /c cmd /c cmd /c …</code> 这种恶意构造让它无限递归。</li>
+  <li><b>MSI 没有目标文件</b>：<code>target</code> 置空，产品码放进 <code>extra.productCode</code>，命令生成时用 <code>msiexec /x {产品码}</code>。</li>
+</ul>
+<p>这七种情况全部写成了测试（<code>tests/test_root_probe.py</code> 的 <code>test_host_programs_are_seen_through</code>），在真实的 PowerShell 里跑。</p>
+
+<!-- ============================================================ -->
+<h2 id="sign"><span class="no">6</span>验明正身：签名</h2>
+<p>名字谁都能起，签名才是身份证。Windows 的 Authenticode 签名把一个证书绑在文件上，证书里写着签名者的组织名（<code>O=</code>）。文件被改过一个字节，签名就失效（<code>HashMismatch</code>）。</p>
+<pre><code>function Get-SignerInfo([string]$path, [bool]$verify = $true) {
+  …
+  if ($key.StartsWith($script:WinDir)) {
+    <span class="c"># Windows 目录里绝大多数是系统文件，逐个验签名很慢（要查签名目录）。</span>
+    <span class="c"># 版本信息写着微软的，先标成"系统文件"跳过验签；其余照常验签名。</span>
+    try { $company = [Diagnostics.FileVersionInfo]::GetVersionInfo($path).CompanyName } catch { }
+  }
+  if ($company -match <span class="s">'^Microsoft'</span>) { $info.signer = <span class="s">'Microsoft Corporation'</span>; $info.sig = <span class="h">'System'</span> }
+  else {
+    if ((Get-Item -LiteralPath $path).Length -gt 50MB) {
+      <span class="c"># 大文件完整校验要把整个文件算一遍哈希，太慢；只读出签名证书</span>
+      $subj = [Security.Cryptography.X509Certificates.X509Certificate]::CreateFromSignedFile($path).Subject
+      $info.sig = <span class="h">'SignedLarge'</span>
+    } else {
+      $s = Get-AuthenticodeSignature -LiteralPath $path -ErrorAction Stop
+      $info.sig = [string]$s.Status
+      …
+    }
+    $info.signer = Get-SubjectName $subj
+    if ($subj -match <span class="s">'Hardware Compatibility Publisher|Hardware Driver Publisher'</span> -and $info.sig -eq <span class="s">'Valid'</span>) {
+      <span class="c"># 内核驱动由微软"驱动认证"代签，签名者显示成微软；改用文件自报的厂商名来认亲</span>
+      … $info.signer = $vendor.Trim(); $info.sig = <span class="h">'WHQL'</span>
+    }
+  }
+  $script:SigCache[$key] = $info
+}</code></pre>
+<table>
+<tr><th>sig 值</th><th>含义</th><th>算不算硬证据</th></tr>
+<tr><td><code>Valid</code></td><td>签名完整有效</td><td class="ok">算</td></tr>
+<tr><td><code>System</code></td><td>Windows 目录里、版本信息写着微软：当作系统文件，跳过验签</td><td class="ok">算，但只能证明“它是 Windows 的”</td></tr>
+<tr><td><code>WHQL</code></td><td>驱动认证：微软替厂商签名，厂商名取自文件版本信息</td><td class="ok">算</td></tr>
+<tr><td><code>SignedLarge</code></td><td>超过 50 MB，只读了证书，没逐字节校验</td><td class="ok">算</td></tr>
+<tr><td><code>Package</code></td><td>应用包，安装时系统验过</td><td class="ok">算</td></tr>
+<tr><td><code>NotSigned</code> / <code>HashMismatch</code> / <code>Unknown</code></td><td>没签名 / 文件被改过 / 读不出</td><td class="no">不算</td></tr>
+</table>
+<div class="box why"><b>WHQL 为什么要特殊处理</b>
+<p>第 3 节那条罗技记录的 <code>sig</code> 是 <code>WHQL</code>。<code>LogiLDA.dll</code> 放在 <code>System32</code> 里，证书上的签名者是“Microsoft Windows Hardware Compatibility Publisher”：这是微软的驱动认证服务，厂商把驱动交给微软测试，通过后由微软签名。如果直接用证书上的名字，罗技的所有驱动都会变成“微软的”。所以遇到这类证书，改读文件自己写的 <code>CompanyName</code>。</p>
+<p>代价是：<code>CompanyName</code> 是厂商自己填的，理论上可以乱写。但这个文件必须先通过微软认证才能拿到签名，乱写的成本很高，所以可以接受。</p>
+</div>
+<div class="box warn"><b>为什么不是每条记录都验签名</b>
+<p>验一次签名要计算整个文件的哈希，还可能去查系统的签名目录，三千条全验要好几分钟。所以 <code>$script:VerifyKinds</code> 列出的九种“钩子类”一律验（它们最需要硬证据），其余种类只在名字和关键词沾边时才验（<code>Test-Prefilter</code>，用宽松的“包含”判断，宁可多验几条）。同一个文件只验一次，结果存在 <code>$script:SigCache</code>。</p>
+</div>
+<div class="box try"><b>自己动手</b>
+<pre><code>Get-AuthenticodeSignature "C:\Windows\System32\notepad.exe" | Format-List Status, SignerCertificate
+(Get-Item "C:\Windows\System32\notepad.exe").VersionInfo.CompanyName</code></pre>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="attr"><span class="no">7</span>认亲算法</h2>
+<p>采集到三千多条记录之后，要回答一个问题：<b>哪些属于这个软件？有多确定？</b>这部分全在 <a href="../../../src/ibox/data/tools/root-probe/src/probe.js">probe.js</a> 的 <code>attribute()</code> 里。它不是一条规则，而是一个“找证据”的过程，每一步都是从真实误判里修出来的。</p>
+
+<h3>7.1 先修过的四个误判</h3>
+<p>2026-12-03 第一次在真实电脑上勘探 <code>logi</code>，旧版报告里有这些错误：</p>
+<table>
+<tr><th>旧版结论</th><th>实际</th><th>原因</th><th>修法</th></tr>
+<tr><td>Valve Corp. 是罗技的“一家人”，Steam 的所有东西都算罗技的根</td><td>Steam 替每个游戏签了卸载程序。游戏 Terraria 的发行商叫 Re-<b>Logi</b>c</td><td>旧规则：“签了一个名字对得上的卸载程序”就认作一家</td><td>只认两种硬证据（7.4）</td></tr>
+<tr><td>深信服 VPN 的驱动是罗技的</td><td>发布者叫 Sangfor Techno<b>logi</b>es</td><td>用“包含”匹配</td><td>整词开头匹配（7.2）</td></tr>
+<tr><td>QLogic 网卡驱动是罗技的</td><td>Q<b>Logi</b>c 是另一家公司</td><td>同上</td><td>同上，且不按连续大写切词</td></tr>
+<tr><td>罗技的开机自启“归属不明”</td><td>它经由 rundll32 运行 LogiLDA.dll</td><td>拿宿主程序去验签名</td><td>穿过宿主（第 5 节）</td></tr>
+</table>
+
+<h3>7.2 词怎么切、怎么比</h3>
+<pre><code><span class="c">// 把文字切成"词"：按非字母数字切开，再按小写→大写的交界切一次（LogiOptionsPlus → logi options plus）。</span>
+<span class="c">// 不按连续大写切（QLogic 不会被切成 q logic）。</span>
+function words(text) {
+  const s = String(text);
+  const split = (t) =&gt; t.toLowerCase().split(/[^a-z0-9\u0080-\uffff]+/).filter(Boolean);
+  return [...new Set(split(s).concat(split(s.replace(<span class="h">/([a-z0-9])([A-Z])/g</span>, '$1 $2'))))];
+}
+<span class="c">// 英文关键词：只认"词的开头"——logi 能对上 Logitech、LogiOptionsPlus，对不上 Technologies、QLogic。</span>
+<span class="c">// 中文没有空格分词，退回"包含"。</span>
+function wordHit(text, kw) {
+  if (!isAscii(kw)) return lc(text).includes(kw);
+  return words(text).some((w) =&gt; <span class="h">w.startsWith(kw)</span>);
+}</code></pre>
+<table>
+<tr><th>文字</th><th>切出来的词</th><th>logi 对得上？</th></tr>
+<tr><td><code>LogiOptionsPlus</code></td><td>logioptionsplus、logi、options、plus</td><td class="ok">对得上（logi）</td></tr>
+<tr><td><code>Logitech Inc</code></td><td>logitech、inc</td><td class="ok">对得上（logitech）</td></tr>
+<tr><td><code>Sangfor Technologies</code></td><td>sangfor、technologies</td><td class="no">对不上</td></tr>
+<tr><td><code>QLogic 10 Gigabit</code></td><td>qlogic、10、gigabit</td><td class="no">对不上</td></tr>
+<tr><td><code>Re-Logic</code></td><td>re、logic</td><td class="mid">对得上（logic）：靠 7.6 的借词排除兜住</td></tr>
+</table>
+<p>还有一个坑：路径里公共的那一截。关键词 <code>program</code> 会命中所有 <code>C:\Program Files\…</code>，关键词 <code>local</code> 会命中所有 <code>AppData\Local</code>。<code>pathCore()</code> 先用正则把这些公共前缀剥掉，只拿剩下的部分去比。</p>
+
+<h3>7.3 第一步：找“家”（锚点）</h3>
+<pre><code>for (const r of records) {
+  const h = hitOf(r, kws);
+  if (!h.name) continue;                           <span class="c">// 只看名字，不看发布者</span>
+  if (r.kind === 'uninstall' &amp;&amp; r.extra &amp;&amp; r.extra.installLocation) { anchors.set(安装位置, …) }
+  if (r.kind === 'folder' &amp;&amp; (r.extra || {}).area !== <span class="h">'shared'</span>) { anchors.set(文件夹路径, …) }
+}</code></pre>
+<p>名字对得上的卸载登记写的“安装位置”，以及名字对得上的文件夹，就是这个软件的“家”。之后凡是指向家里的文件，都有了一条旁证。</p>
+<p><code>isAnchor()</code> 会拒绝公共目录：如果某个卸载登记把安装位置写成 <code>C:\Program Files</code>（真有这样的安装程序），不拒绝的话，整个 Program Files 下的东西都会被认成它的。</p>
+
+<h3>7.4 第二步：认亲（谁是一家人）</h3>
+<pre><code><span class="c">// 认亲：签名者要拿得出硬证据，才算"一家"。硬证据只有两种：</span>
+<span class="c">//   1. 签名者的名字本身对得上关键词（Logitech Inc ← logi）；</span>
+<span class="c">//   2. 它签的文件就在"名字对得上的安装目录"里（锚点）。</span>
+<span class="c">// 微软只认第 1 种：几乎每个软件目录里都躺着几个微软签名的运行库，不能因此把微软认成一家。</span>
+function findFamily(records, kws, underAnchor) {
+  for (const r of records) {
+    if (!r.signer || !SIG_OK.has(r.sig) || isSystemFile(r)) continue;
+    const bySigner = kws.some((k) =&gt; wordHit(r.signer, k));
+    const byAnchor = !bySigner &amp;&amp; <span class="h">!/^microsoft/i.test(r.signer)</span> &amp;&amp; !!r.target &amp;&amp; underAnchor(r.target);
+    …
+  }
+}</code></pre>
+<p>第二种证据为什么重要：很多软件的签名者名字和产品名毫无关系。比如你搜 <code>vscode</code>，签名者是 Microsoft Corporation；搜 <code>clash</code>，签名者可能是某个个人开发者。只要它签的文件住在名字对得上的安装目录里，就说明是一家。</p>
+<p>但微软必须排除在第二种之外：几乎每个软件目录里都有 <code>vcruntime140.dll</code> 这类微软签名的运行库，不排除的话微软会成为所有软件的“家人”，然后整个 Windows 都成了这个软件的根。</p>
+
+<h3>7.5 第三步：逐条定性</h3>
+<svg viewBox="0 0 1000 380" xmlns="http://www.w3.org/2000/svg" font-family="Microsoft YaHei, sans-serif" role="img" aria-label="逐条定性的判断顺序">
+  <rect width="1000" height="380" fill="#070a17"/>
+  <g font-size="13">
+    <rect x="20" y="20" width="270" height="50" fill="#121a36" stroke="#C2C3C7"/>
+    <text x="34" y="50" fill="#FFF1E8">签名者是一家人？</text>
+    <rect x="20" y="100" width="270" height="50" fill="#121a36" stroke="#C2C3C7"/>
+    <text x="34" y="130" fill="#FFF1E8">指向的文件在“家”里？</text>
+    <rect x="20" y="180" width="270" height="50" fill="#121a36" stroke="#C2C3C7"/>
+    <text x="34" y="210" fill="#FFF1E8">名字或发布者对得上？</text>
+    <rect x="20" y="260" width="270" height="50" fill="#121a36" stroke="#5F574F"/>
+    <text x="34" y="290" fill="#C2C3C7">都不是 → 不属于它，不列出</text>
+
+    <rect x="360" y="20" width="230" height="50" fill="#121a36" stroke="#FFEC27" stroke-width="2"/>
+    <text x="374" y="50" fill="#FFEC27" font-weight="bold">certain 已核实</text>
+    <rect x="360" y="100" width="230" height="50" fill="#121a36" stroke="#FFEC27" stroke-width="2"/>
+    <text x="374" y="130" fill="#FFEC27" font-weight="bold">certain 已核实</text>
+
+    <rect x="360" y="180" width="300" height="180" fill="#121a36" stroke="#29ADFF" stroke-width="2"/>
+    <text x="374" y="205" fill="#FFF1E8" font-weight="bold">再看签名：</text>
+    <text x="374" y="230" fill="#FF004D">签名被破坏 → mismatch</text>
+    <text x="374" y="253" fill="#FF004D">有效签名、是别人、已找到家人 → mismatch</text>
+    <text x="374" y="276" fill="#29ADFF">运行的是 Windows 自带程序 → likely</text>
+    <text x="374" y="299" fill="#29ADFF">有签名但没家人可对照 → likely</text>
+    <text x="374" y="322" fill="#29ADFF">文件已经不在了 → likely（断根）</text>
+    <text x="374" y="345" fill="#29ADFF">没有签名 → likely</text>
+
+    <rect x="720" y="180" width="260" height="130" fill="#121a36" stroke="#FFA300" stroke-width="2"/>
+    <text x="734" y="205" fill="#FFA300" font-weight="bold">文件夹单独处理</text>
+    <text x="734" y="230" fill="#C2C3C7">自己没有签名，看谁住在里面：</text>
+    <text x="734" y="253" fill="#C2C3C7">卸载登记写的安装位置 → certain</text>
+    <text x="734" y="276" fill="#C2C3C7">已核实的根住在里面 → certain</text>
+    <text x="734" y="299" fill="#C2C3C7">否则 → likely</text>
+  </g>
+  <g stroke="#C2C3C7" stroke-width="2" fill="none" font-size="12">
+    <path d="M290 45 H358"/><path d="M290 125 H358"/><path d="M290 205 H358"/>
+    <path d="M155 70 V98"/><path d="M155 150 V178"/><path d="M155 230 V258"/>
+  </g>
+  <g font-size="12" fill="#83769C">
+    <text x="300" y="40">是</text><text x="300" y="120">是</text><text x="300" y="200">是</text>
+    <text x="162" y="88">否</text><text x="162" y="168">否</text><text x="162" y="248">否</text>
+  </g>
+</svg>
+<p>顺序很重要：签名证据排在名字前面。一条记录名字完全无关、但运行的是罗技签名的文件，它就是罗技的；反过来，名字一模一样、签名却是 Valve，它就<b>不是</b>罗技的，会被放到报告最后的“名字像它，却不是它”。</p>
+
+<h3>7.6 第四步：交叉核对</h3>
+<p>第一轮结束后，还有一批“待核对”。<code>crossCheck()</code> 用已经定下来的结论去帮它们找旁证：</p>
+<table>
+<tr><th>规则</th><th>例子</th><th>结果</th></tr>
+<tr><td><b>同名旁证</b>：和一条已核实的根同名（种类不同）</td><td>MSI 卸载登记“Logi Plugin Service”没有可验签名的文件；但同名的防火墙规则指向罗技签名的 <code>LogiPluginService.exe</code></td><td class="ok">升为已核实</td></tr>
+<tr><td><b>签名者开头</b>：文件夹名以签名者名字的第一个词开头</td><td><code>%USERPROFILE%\.docker</code>，签名者 Docker Inc</td><td class="ok">升为已核实</td></tr>
+<tr><td><b>借词排除</b>：对上的词全部来自“名字像、签名是别人”的条目</td><td>注册表键 <code>re-logic</code> 对上的词 <code>logic</code>，来自签名者是 Valve 的 Terraria</td><td class="no">移到“不是它”</td></tr>
+</table>
+<pre><code>const foreign = new Map();
+items.filter((it) =&gt; it.confidence === 'mismatch').forEach((it) =&gt; (it.tokens || []).forEach((t) =&gt; {
+  if (<span class="h">!familyWords.has(t)</span> &amp;&amp; !foreign.has(t)) foreign.set(t, it);    <span class="c">// 家人自己用的词不算借词</span>
+}));
+…
+if (toks.length &amp;&amp; <span class="h">toks.every((t) =&gt; foreign.has(t))</span>) {
+  it.confidence = 'mismatch';
+  it.reason = `对上的词「${toks[0]}」来自「${src.name}」，那个的签名者是 ${src.signer}，不是它`;
+}</code></pre>
+<p>“借词排除”要求<b>全部</b>对上的词都是借来的。只要有一个词是自己的（比如同时含有 <code>logitech</code>），就不排除。</p>
+
+<div class="box why"><b>修完后的结果（作者电脑，logi）</b>
+<p>家人：Logitech Inc（10 个文件，签名者名字对得上）、Logitech（1 个文件）。27 条根，21 条已核实，6 条待核对，2 条断根。Terraria 和 re-logic 进了“名字像它，却不是它”。深信服、AGEIA、QLogic、Steam 全部不再出现。</p>
+<p>同样的代码跑 <code>docker</code>：12 条根全部核实，包括 WSL 发行版、PATH 条目、<code>docker-desktop:</code> 网址协议和 <code>.docker</code> 配置目录。</p>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="risk"><span class="no">8</span>能不能删、怎么删</h2>
+<h3>8.1 五个风险等级</h3>
+<table>
+<tr><th>等级</th><th>意思</th><th>典型</th></tr>
+<tr><td><span class="chip ok">可以清理</span></td><td>删了不影响任何东西</td><td>断掉的快捷方式、指向不存在程序的自启和计划任务</td></tr>
+<tr><td><span class="chip" style="color:var(--blue)">交给卸载程序</span></td><td>它的正规卸载会处理，先别手动</td><td>程序目录、卸载登记、网址协议、外壳扩展、PATH</td></tr>
+<tr><td><span class="chip mid">先停用，观察后再删</span></td><td>停用随时能改回，删除不能</td><td>服务、计划任务、开机自启</td></tr>
+<tr><td><span class="chip" style="color:var(--yellow)">先备份再处理</span></td><td>里面可能有你的东西</td><td>数据目录、注册表设置、WSL、hosts</td></tr>
+<tr><td><span class="chip no">不要手动删</span></td><td>删错代价大，或者可能是别人的</td><td>驱动、Common Files、共享设置键、运行 Windows 程序的服务</td></tr>
+</table>
+<p><code>assessRisk()</code> 是一个按种类分支的 <code>switch</code>，每个分支都写了中文理由，直接显示在档案卡的“能不能删”里。在此之上叠加三类警告：</p>
+<ul class="tight">
+  <li><b>正在运行</b>：<code>Add-ProbeDetails</code> 用 <code>Get-Process</code> 拿到所有进程的路径，对上 <code>target</code>，或者文件夹里有正在运行的程序。“可以清理”的文件夹会被提升为“先备份再处理”。</li>
+  <li><b>归属未核实</b>：<code>likely</code> 的条目一律提醒先确认。</li>
+  <li><b>需要管理员</b>：<code>needsAdmin()</code> 按位置判断，HKLM、服务、驱动、防火墙、hosts、Program Files 都需要。</li>
+</ul>
+
+<h3>8.2 每条根的命令</h3>
+<p><code>commandsFor()</code> 为每条根生成四类 PowerShell 命令，报告里用颜色区分，点“复制”就能用。<b>工具本身从不执行任何一条</b>。</p>
+<table>
+<tr><th>类型</th><th>作用</th><th>例子（罗技那条 Run 项）</th></tr>
+<tr><td><code>view</code></td><td>只读查看</td><td><code>reg.exe query 'HKLM\…\Run' /v 'Logitech Download Assistant'</code></td></tr>
+<tr><td><code>backup</code></td><td>备份到桌面的“根系备份”文件夹</td><td><code>reg.exe export 'HKLM\…\Run' "$env:USERPROFILE\Desktop\根系备份\run-Logitech_Download_Assistant.reg" /y</code></td></tr>
+<tr><td><code>change</code></td><td>停用（可改回）</td><td>服务：<code>sc.exe config 名 start= disabled</code>；任务：<code>Disable-ScheduledTask</code></td></tr>
+<tr><td><code>remove</code></td><td>删除</td><td><code>reg.exe delete 'HKLM\…\Run' <span style="color:var(--yellow)">/v 'Logitech Download Assistant'</span> /f</code></td></tr>
+</table>
+<p>注意删除命令里的 <code>/v</code>：Run 键下的一项是一个“值”，只删这个值。如果漏了 <code>/v</code>，就会把整个 Run 键连同其他软件的自启一起删掉。这就是记录里必须有 <code>valueName</code> 的原因。</p>
+<h4>字符串怎样安全地放进命令</h4>
+<pre><code><span class="c">// PowerShell 里的字符串：含 %USERPROFILE% 时改写成 $env:USERPROFILE（双引号），否则用单引号原样</span>
+function psStr(s) {
+  if (s.includes('%USERPROFILE%')) return `"${s.replace(/[`$"]/g, (m) =&gt; '`' + m).replace(/%USERPROFILE%/g, '$env:USERPROFILE')}"`;
+  return `'${s.replace(<span class="h">/'/g, "''"</span>)}'`;
+}</code></pre>
+<p>PowerShell 的单引号字符串里什么都不展开，唯一要处理的是单引号本身，写成两个。收集器出于隐私把用户目录换成了 <code>%USERPROFILE%</code>，但 PowerShell 不认 <code>%…%</code> 这种 cmd 写法，所以要换成 <code>$env:USERPROFILE</code> 并改用双引号；这时反引号、<code>$</code>、双引号都要用反引号转义。</p>
+
+<!-- ============================================================ -->
+<h2 id="plan"><span class="no">9</span>彻底清理的顺序</h2>
+<p><code>buildPlan()</code> 把所有根按“该在第几步处理”分组。顺序本身就是知识：</p>
+<ol class="steps">
+  <li><b>拍“清理前”快照</b>：之后才能对比到底拔掉了什么。</li>
+  <li><b>走正规卸载</b>：卸载程序知道自己装了什么，服务、驱动、右键菜单通常一起拆掉。跑完重新勘探，后面只处理剩下的。</li>
+  <li><b>退出正在运行的程序</b>：被占用的文件删不掉，删到一半更糟。</li>
+  <li><b>停用会自己醒来的钩子</b>：自启、计划任务、服务。先停用，不删除。</li>
+  <li><b>重启，正常用一两天</b>：出问题就把上一步改回来。</li>
+  <li><b>删残留文件夹和快捷方式</b>：先程序目录，后数据目录。</li>
+  <li><b>清注册表和系统登记</b>：每删一项前导出 .reg。</li>
+  <li><b>最后处理驱动</b>：只处理确认属于它的；禁用 → 重启 → 观察 → 删除。</li>
+  <li><b>检查网络痕迹</b>：hosts 和防火墙规则。</li>
+  <li><b>再探一次，拍“清理后”快照</b>。</li>
+</ol>
+<div class="box why"><b>为什么“先停用、后删除”</b>
+<p>如果你直接删掉一个服务，结果发现它是某个你还在用的软件依赖的，你得找回它的完整登记才能恢复，而那份登记你已经没有了。停用只改一个启动方式，<code>sc.exe config 名 start= auto</code> 就能改回来。观察几天没问题，再删也不迟。</p>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="snap"><span class="no">10</span>快照对比</h2>
+<p>“认亲”终究是推理。最硬的证据是对比：装之前拍一张，装之后拍一张，多出来的就是它装的，无需任何推理。<a href="../../../src/ibox/data/tools/root-probe/src/Snapshot.ps1">Snapshot.ps1</a> 只是把 <code>Get-RootProbeRecords</code> 的结果原样存成 JSON。</p>
+<pre><code>function recordKey(r) { return `${r.kind}|${lc(r.location)}|<span class="h">${lc(r.valueName)}</span>|${lc(r.name)}`; }
+
+function diffSnapshots(before, after, final) {
+  const a = keysOf(before), b = keysOf(after);
+  const added   = [...b.entries()].filter(([k]) =&gt; !a.has(k)).map(([, r]) =&gt; r);   <span class="c">// 装上时出现</span>
+  const removed = [...a.entries()].filter(([k]) =&gt; !b.has(k)).map(([, r]) =&gt; r);
+  if (final) {
+    leftover = added.filter((r) =&gt; c.has(recordKey(r)));   <span class="c">// 装上时出现、卸载后还在 = 残留</span>
+    cleaned  = added.filter((r) =&gt; !c.has(recordKey(r)));
+  }
+}</code></pre>
+<p>两张对比回答“这段时间多了什么”；三张（装之前、装之后、卸载后）回答“卸载后还剩什么”。</p>
+<div class="box warn"><b>格式版本（schema）</b>
+<p>记录的“身份”由 <code>recordKey</code> 决定。schema 2 改了 <code>location</code> 的写法（旧版只记键路径，新版加了 <code>valueName</code>），新旧快照混着比，几乎每条都会显示成“新出现”。所以每张快照都存了 <code>schema</code>，对比时发现版本不同就在报告里警告。</p>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="draw"><span class="no">11</span>报告怎么画</h2>
+<p><a href="../../../src/ibox/data/tools/root-probe/src/report.js">report.js</a> 只负责画面，所有数字和结论都来自 <code>probe.js</code>。根系图是手写的 SVG，没有用任何图表库。</p>
+<h3>11.1 布局</h3>
+<ul class="tight">
+  <li><b>左边说明栏</b>（300px）：每一层的名字、第几层、一句话说明、包含哪些种类、这一层找到几条根。</li>
+  <li><b>中间根道</b>：每个节点一条竖线，并排排开，像一束根。</li>
+  <li><b>右边三列节点</b>：同一种类的根收成一个节点，显示“种类 ×数量”、前两个名字、标签（◆ 会自己醒来、✕ 断根、? 待核对）。</li>
+  <li><b>色带高度</b>取“放下节点所需”和“放下左边说明所需”两者中较大的，说明文字按像素宽度折行（<code>wrapLines</code>），“·”分隔的例子整项不拆。</li>
+</ul>
+<h3>11.2 根为什么不会交叉</h3>
+<p>每条根的形状是：从小岛出发，在自己的根道里竖直往下 → 到节点那一行上方拐弯 → 横着走到节点正上方 → 落到节点上沿。要让横线永远不压过别人的竖线，只需要一条规则：</p>
+<pre><code><span class="c">// 同一行里，右边的节点先拐弯（更高、根道更靠右），左边的后拐，这样横线和竖线不会交叉。</span>
+const laneOrder = nodes.map((n, i) =&gt; i).sort((a, b) =&gt; (nodes[a].y - nodes[b].y) || (nodes[b].col - nodes[a].col));
+laneOrder.forEach((idx, k) =&gt; { nodes[idx].lane = k; });
+nodes.forEach((n) =&gt; {
+  const lx = trunkRight - n.lane * LANE;          <span class="c">// 越早拐弯的根，根道越靠右</span>
+  const turnY = n.y - 10 - n.col * 6;             <span class="c">// 同一行里，越靠右的节点拐得越高</span>
+  …
+});</code></pre>
+<p>想一想为什么：越浅、越靠右的根，越早离开根束往右走，它的根道放在最右边，往右拐时左边那些还在往下走的根道都在它身后，不会被它的横线穿过。这是一个经典的“通道布线”问题，排序就是全部的答案。</p>
+<h3>11.3 线型就是信息</h3>
+<p>实线黄：已核实。虚线蓝：名字对得上，待核对。点线红：断根。线越粗，这一束里的根越多。节点边框的颜色和线型一致。</p>
+<h3>11.4 保存为图片</h3>
+<p>“保存为图片”把 SVG 序列化成字符串，画进一个两倍尺寸的 <code>canvas</code>，再导出 PNG。全程在浏览器里完成，不上传任何东西。</p>
+
+<!-- ============================================================ -->
+<h2 id="safe"><span class="no">12</span>只读与隐私</h2>
+<div class="grid2">
+<div class="box why"><b>只读是怎么保证的</b>
+<ul class="tight">
+  <li>注册表一律 <code>OpenSubKey(路径, $false)</code></li>
+  <li>快捷方式 <code>CreateShortcut</code> 不调用 <code>Save()</code></li>
+  <li>服务、驱动、任务、应用包只用 <code>Get-*</code> 系列</li>
+  <li>文件夹只枚举，不打开文件内容</li>
+  <li>报告里的命令只显示、供复制，工具从不执行</li>
+  <li>不需要管理员，不联网</li>
+</ul>
+</div>
+<div class="box why"><b>报告会被截图分享</b>
+<pre><code>function Hide-Private([string]$text) {
+  $t = $t -ireplace [regex]::Escape($script:UserProfile), '%USERPROFILE%'
+  $t = $t -ireplace ('(?&lt;![A-Za-z0-9])' + 用户名 + '(?![A-Za-z0-9])'), '&lt;用户&gt;'
+  $t = $t -replace 'S-1-5-21-[\d-]+', 'S-1-5-21-…'
+}</code></pre>
+<p>用户目录、用户名、账户 SID 在写进记录前就替换掉。用户名要求前后不是字母数字，否则用户名 <code>tech</code> 会把 <code>Logitech</code> 里的 tech 也换掉；短于 3 个字的用户名干脆不替换，太容易误伤。</p>
+</div>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="test"><span class="no">13</span>测试</h2>
+<pre><code>python -m unittest tests.test_root_probe -v</code></pre>
+<table>
+<tr><th>测试</th><th>检查什么</th><th>需要</th></tr>
+<tr><td><code>tests/root_probe_cases.js</code></td><td>第 7 节那些误判全部写成断言：Sangfor、QLogic、Steam 不出现；Terraria、re-logic 是 mismatch；rundll32 自启是 certain；风险等级、命令里的 <code>/v</code>、<code>$env:USERPROFILE</code>、清理路线顺序、中文关键词、快照对比</td><td>Node</td></tr>
+<tr><td><code>test_report_script_parses</code></td><td><code>report.js</code> 语法正确</td><td>Node</td></tr>
+<tr><td><code>test_template_has_every_placeholder_once</code></td><td>三个占位符各出现一次，且不出现在 JS 源码里</td><td>—</td></tr>
+<tr><td><code>test_powershell_scripts_keep_bom_for_windows_powershell</code></td><td>每个 .ps1 都以 UTF-8 BOM 开头</td><td>—</td></tr>
+<tr><td><code>test_scripts_parse</code></td><td>所有 .ps1 能被 PowerShell 解析</td><td>Windows</td></tr>
+<tr><td><code>test_host_programs_are_seen_through</code></td><td>第 5 节七种命令行的目标解析</td><td>Windows</td></tr>
+</table>
+<div class="box warn"><b>为什么要检查 BOM</b>
+<p>Windows PowerShell 5.1 读没有 BOM 的 UTF-8 脚本时，会按系统代码页（中文系统是 GBK）解码，所有中文都会变成乱码，有时连语法都会坏掉。编辑器“另存为 UTF-8”默认不带 BOM，这是一个极其容易踩的坑，所以写成了测试。</p>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="exercise"><span class="no">14</span>练习</h2>
+<div class="ex">
+  <div><b>找出你电脑上的“复活者”。</b>用 <code>Get-ScheduledTask</code> 列出所有不在 <code>\Microsoft\</code> 下的计划任务，挑一个看它的触发器和动作。然后对它的软件名跑一次根系探测器，对照报告里“计划任务”那张档案。</div>
+  <div><b>亲眼看 StartupApproved。</b>在任务管理器里禁用一个启动项，用 <code>reg.exe query</code> 读它在 <code>StartupApproved\Run</code> 下的值，再启用，再读一次。第一个字节变了什么？Run 键里那一行还在吗？</div>
+  <div><b>走一遍完整的快照实验。</b>挑一个小软件（比如 7-Zip）：拍“装之前”→ 安装 → 拍“装之后”→ 用它自己的卸载程序卸载 → 拍“卸载后”。三张对比，卸载后还剩几条？都在哪一层？</div>
+  <div><b>给收集器加一种位置。</b><code>HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options</code> 下可以给任何程序挂一个“调试器”，这是一种被恶意软件滥用的启动方式。仿照 4.4 的写法，在 <code>Get-RootProbeRecords</code> 里加一段，<code>kind</code> 取名 <code>ifeo</code>，再在 <code>probe.js</code> 的 <code>KINDS</code> 里登记它属于哪一层、是不是钩子。</div>
+  <div><b>给认亲加一条测试。</b>想一个会被误判的关键词（比如 <code>intel</code> 会不会命中 <code>Intelligent</code>？），在 <code>tests/root_probe_cases.js</code> 里构造记录，写出你期望的结果，看测试是否通过。如果不通过，先想清楚是规则错了还是期望错了。</div>
+  <div><b>思考题。</b>7.4 说“微软只认第一种证据”。如果你要找的就是一个微软的软件（比如 <code>teams</code>），这条规则会让你漏掉什么？有没有更好的办法？</div>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="index"><span class="no">15</span>源码索引</h2>
+<table>
+<tr><th>想看</th><th>文件</th><th>函数 / 常量</th></tr>
+<tr><td>入口与流程</td><td>Probe.ps1</td><td>（整个文件）</td></tr>
+<tr><td>只读注册表</td><td>Collect-Footprints.ps1</td><td><code>Open-RegKey</code> <code>Get-RegValue(s)</code> <code>Get-SubKeyNames</code></td></tr>
+<tr><td>十七种位置</td><td>Collect-Footprints.ps1</td><td><code>Get-RootProbeRecords</code></td></tr>
+<tr><td>穿过宿主</td><td>Collect-Footprints.ps1</td><td><code>Resolve-CommandTarget</code> <code>Get-LeadingPath</code> <code>Expand-FilePath</code> <code>$script:HostPrograms</code></td></tr>
+<tr><td>签名</td><td>Collect-Footprints.ps1</td><td><code>Get-SignerInfo</code> <code>Get-SubjectName</code> <code>$script:VerifyKinds</code></td></tr>
+<tr><td>统一记录格式</td><td>Collect-Footprints.ps1</td><td><code>New-Record</code> <code>Format-Details</code></td></tr>
+<tr><td>文件夹大小、谁在运行</td><td>Collect-Footprints.ps1</td><td><code>Add-ProbeDetails</code> <code>Measure-Folder</code></td></tr>
+<tr><td>隐私</td><td>Collect-Footprints.ps1</td><td><code>Hide-Private</code></td></tr>
+<tr><td>分层与种类说明</td><td>probe.js</td><td><code>LAYERS</code> <code>KINDS</code></td></tr>
+<tr><td>词与匹配</td><td>probe.js</td><td><code>words</code> <code>wordHit</code> <code>pathCore</code> <code>hitOf</code></td></tr>
+<tr><td>认亲</td><td>probe.js</td><td><code>attribute</code> <code>findFamily</code> <code>crossCheck</code></td></tr>
+<tr><td>风险与命令</td><td>probe.js</td><td><code>assessRisk</code> <code>needsAdmin</code> <code>commandsFor</code> <code>psStr</code></td></tr>
+<tr><td>汇总与清理路线</td><td>probe.js</td><td><code>summarize</code> <code>buildPlan</code></td></tr>
+<tr><td>快照</td><td>probe.js / Snapshot.ps1</td><td><code>recordKey</code> <code>diffSnapshots</code> <code>asItems</code></td></tr>
+<tr><td>根系图</td><td>report.js</td><td><code>buildMap</code> <code>groupsOf</code> <code>wrapLines</code> <code>fitText</code></td></tr>
+<tr><td>档案卡与页面</td><td>report.js</td><td><code>itemCard</code> <code>render</code></td></tr>
+<tr><td>装配成单文件</td><td>Render-Report.ps1</td><td><code>Write-RootProbeReport</code> <code>ConvertTo-SafeJson</code></td></tr>
+</table>
+
+<footer>
+  iBox · 根系探测器源码讲解 · 与 <a href="../milestone-M2.3-source-guide.md">M2.3 源码拆解</a>、<a href="../../guide.md#根系探测器">使用说明</a> 配套阅读。源码改动后，请同步更新这里引用的片段。
+</footer>
+</main>
+</div>
+</body>
+</html>

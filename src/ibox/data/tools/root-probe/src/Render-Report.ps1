@@ -11,13 +11,15 @@ if ($OutputDirectory) { $script:RecordsDir = $OutputDirectory }
 
 function ConvertTo-SafeJson($obj) {
   # 内联进 <script> 时，"</" 会提前结束脚本标签，换成等价的 "<\/"
-  ($obj | ConvertTo-Json -Depth 6 -Compress).Replace('</', '<\/')
+  ($obj | ConvertTo-Json -Depth 8 -Compress).Replace('</', '<\/')
 }
 
 function Write-RootProbeReport([string]$dataJson, [string]$fileStem, [switch]$NoOpen) {
   $template = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'report-template.html'), [Text.Encoding]::UTF8)
+  # probe.js 管判断（认亲、风险、命令、清理路线），report.js 管画面（根系图、逐条档案）
   $probeJs = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'probe.js'), [Text.Encoding]::UTF8)
-  $html = $template.Replace('/*PROBE_JS*/', $probeJs).Replace('/*PROBE_DATA*/', $dataJson)
+  $reportJs = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'report.js'), [Text.Encoding]::UTF8)
+  $html = $template.Replace('/*PROBE_JS*/', $probeJs).Replace('/*REPORT_JS*/', $reportJs).Replace('/*PROBE_DATA*/', $dataJson)
   $dir = Join-Path $script:RecordsDir 'reports'
   New-Item -ItemType Directory -Force -Path $dir | Out-Null
   $safeStem = ($fileStem -replace '[\\/:*?"<>|\s]+', '_')

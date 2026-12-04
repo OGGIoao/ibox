@@ -20,7 +20,7 @@
 
 ## 工程记录
 
-[当前源码说明](03-learning/milestone-M2.3-source-guide.md) 介绍工具导航、保存路径和文件检查窗。文件夹名 `03-learning` 在这里表示随代码交付的工程拆解。
+[当前源码说明](03-learning/milestone-M2.3-source-guide.md) 介绍工具导航、保存路径和文件检查窗。[根系探测器源码讲解](03-learning/root-probe/index.html)（HTML，用浏览器打开）逐段讲解软件在 Windows 里扎根的十七种位置、认亲算法和清理顺序。文件夹名 `03-learning` 在这里表示随代码交付的工程拆解。
 
 以下文档按阶段保存历史。各阶段当时的界面、版本及待验收项见对应正文，当前操作以使用说明为准。
 

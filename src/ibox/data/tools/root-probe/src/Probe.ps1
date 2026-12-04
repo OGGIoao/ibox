@@ -34,12 +34,19 @@ if ($Keyword.Length -lt 2) {
 Write-Host ''
 Write-Echo "好，往下挖。大约需要半分钟。"
 $sw = [Diagnostics.Stopwatch]::StartNew()
-$records = Get-RootProbeRecords -Progress { param($m) Write-Host ('    {0,5:n0}s  {1}' -f $sw.Elapsed.TotalSeconds, $m) -ForegroundColor DarkGray }
+# 关键词拆法与 probe.js 的 parseKeywords 保持一致：空格、逗号、竖线分隔，至少两个字
+$words = @($Keyword -split '[\s,，|]+' | Where-Object { $_.Length -ge 2 })
+$progress = { param($m) Write-Host ('    {0,5:n0}s  {1}' -f $sw.Elapsed.TotalSeconds, $m) -ForegroundColor DarkGray }
+$records = Get-RootProbeRecords -Progress $progress -Keywords $words
+& $progress '细看沾边的文件夹：大小、文件数、有没有程序正在用'
+Add-ProbeDetails $records
+$global = Get-GlobalChecks
+$global['seconds'] = [Math]::Round($sw.Elapsed.TotalSeconds, 1)
 $data = [ordered]@{
   mode = 'probe'
   keyword = $Keyword
   generatedAt = (Get-Date).ToString('yyyy-MM-ddTHH:mm:ss')
-  global = Get-GlobalChecks
+  global = $global
   records = $records
 }
 $out = Write-RootProbeReport (ConvertTo-SafeJson $data) $Keyword -NoOpen:$NoOpen

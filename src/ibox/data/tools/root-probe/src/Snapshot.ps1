@@ -22,7 +22,8 @@ function Save-Snapshot([string]$label) {
   Write-Echo '拍快照：把所有可能扎根的地方记一遍。大约需要半分钟。'
   $sw = [Diagnostics.Stopwatch]::StartNew()
   $records = Get-RootProbeRecords -Progress { param($m) Write-Host ('    {0,5:n0}s  {1}' -f $sw.Elapsed.TotalSeconds, $m) -ForegroundColor DarkGray }
-  $snap = [ordered]@{ label = $label; takenAt = (Get-Date).ToString('yyyy-MM-ddTHH:mm:ss'); records = $records }
+  # schema 记下快照的格式版本：不同版本的登记位置写法不同，混着对比会出现大量假的"新出现"
+  $snap = [ordered]@{ label = $label; takenAt = (Get-Date).ToString('yyyy-MM-ddTHH:mm:ss'); schema = $script:SchemaVersion; records = $records }
   New-Item -ItemType Directory -Force -Path $snapDir | Out-Null
   $safe = ($label -replace '[\\/:*?"<>|\s]+', '_')
   $path = Join-Path $snapDir ('{0}-{1}.json' -f (Get-Date -Format 'yyyyMMdd-HHmmss'), $safe)
