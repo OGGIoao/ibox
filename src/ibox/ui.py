@@ -4,9 +4,9 @@ import shutil
 import sys
 import unicodedata
 
-from ibox import search, semantic, state
-from ibox.cards import first_snippet
-from ibox.env import PLATFORM_LABEL, copy_to_clipboard, read_key, QUERY_DETAILS, REFERENCE_REASONS
+from ibox import guard, search, state, tools
+from ibox.cards import breakdown, first_snippet
+from ibox.env import PLATFORM_LABEL, copy_to_clipboard, current_platform, read_key, QUERY_DETAILS
 
 _COLOR = sys.stdout.isatty() and not os.environ.get("NO_COLOR")
 
@@ -19,6 +19,7 @@ def _c(code):
 R, BOLD = _c(0), _c("1")
 DIM, BORD = _c("38;2;166;176;190"), _c("38;2;72;82;95")
 ACCENT = _c("38;2;155;185;211")
+RISK_COLOR = {"只读": _c("38;2;140;190;150"), "修改": _c("38;2;214;180;110"), "危险": _c("38;2;220;120;110")}
 W = 58
 
 
@@ -115,48 +116,117 @@ def _row(label="", value="", color=""):
         print(BORD + "│ " + R + color + label.ljust(4, "　") + R + "  " + value)
 
 
+def _width(text):
+    return sum(2 if unicodedata.east_asian_width(ch) in "WF" else 1 for ch in text)
+
+
+def card_command(card, platform):
+    impl = card.impl(platform) or {}
+    return first_snippet(impl.get("示例") or impl.get("用法", ""))
+
+
+def badges(card):
+    out = RISK_COLOR.get(card.risk, "") + "[" + card.risk + "]" + R
+    missing = [t for t in card.tools if not tools.installed(t)]
+    if missing:
+        out += " " + DIM + "[未安装 " + "、".join(missing) + "]" + R
+    return out
+
+
 def render(card, platform):
+    """卡面：先回答「敲什么」，再逐段拆开讲，最后才是注意事项和反悔办法。"""
     other = "mac" if platform == "win" else "win"
     print(DIM + category_label(card.category) + R)
-    print(BOLD + card.title + R)
+    print(BOLD + card.title + R + "  " + badges(card))
     print(card.purpose)
-    print("\n" + DIM + "在 %s 上" % PLATFORM_LABEL[platform] + R)
     impl = card.impl(platform)
     if impl:
         source = impl.get("示例") or impl.get("用法", "")
         command = first_snippet(source)
-        label = "示例命令 · 按 c 复制" if "`" in source or impl.get("命令") else "做法"
-        print(ACCENT + label + R)
-        print("\n  " + BOLD + command + R + "\n")
-        usage = impl.get("用法", "")
-        if first_snippet(usage) != command:
-            print(DIM + "参数与用法" + R)
-            print("  " + _bold_code(usage, ""))
-        # Show notes and additional examples separately, without repeating the first command.
+        print("\n" + DIM + "在 %s 上" % PLATFORM_LABEL[platform] + R)
+        print("\n  " + BOLD + command + R)
+        parts = breakdown(impl.get("拆解", ""))
+        if parts:
+            col = min(max(_width(tok) for tok, _ in parts), 28)
+            for tok, why in parts:
+                print("  " + DIM + "└ " + R + pad(tok, col) + "  " + DIM + why + R)
         quoted = "`" + command + "`"
-        if quoted in source:
-            note = source.partition(quoted)[2].strip().lstrip("→ ")
-            if note:
-                print(DIM + "示例说明" + R)
-                print("  " + _bold_code(note, ""))
+        note = source.partition(quoted)[2].strip().lstrip("→ ") if quoted in source else ""
+        if note:
+            print("\n" + DIM + "说明" + R + "  " + _bold_code(note, ""))
+        usage = impl.get("用法", "")
+        if usage and first_snippet(usage) != command:
+            print(DIM + "用法" + R + "  " + _bold_code(usage, ""))
+        if impl.get("撤销"):
+            print(RISK_COLOR.get(card.risk, "") + "反悔" + R + "  " + _bold_code(impl["撤销"], ""))
         if impl.get("踩坑"):
-            print("\n" + DIM + "注意" + R)
-            print("  " + _bold_code(impl["踩坑"], ""))
+            print(DIM + "注意" + R + "  " + _bold_code(impl["踩坑"], ""))
     else:
         print(DIM + "这件事在 %s 上没有对应做法" % PLATFORM_LABEL[platform] + R)
     other_impl = card.impl(other)
-    if other_impl:
-        print("\n" + DIM + "在 %s 上：%s" % (
-            PLATFORM_LABEL[other], _bold_code(other_impl.get("用法", ""), DIM)) + R)
-    if card.aliases:
-        print(DIM + "其他说法  " + "、".join(card.aliases) + R)
-    if platform == "win":
-        if card.id in QUERY_DETAILS:
-            print(ACCENT + "可查看本机结果；混合功能只运行其中的只读部分。" + R)
-        else:
-            print(DIM + REFERENCE_REASONS.get(card.id, "这张自定义卡仅供查阅，不会自动运行其中的文字。") + R)
+    if other_impl and other_impl is not impl and card.impls.get(other):
+        print(DIM + "在 %s 上：%s" % (PLATFORM_LABEL[other], _bold_code(other_impl.get("用法", ""), DIM)) + R)
+    for t in card.tools:
+        if not tools.installed(t) and tools.install_hint(t):
+            print(DIM + "没装 %s：%s（属于「修改」，请在自己的终端运行）" % (t, tools.install_hint(t)) + R)
+    if impl and not (platform == "win" and card.id in QUERY_DETAILS):
+        mode, reason = run_mode(card, platform)
+        print(DIM + {"run": "r 运行", "confirm": "r 运行（会先确认）", "copy": "只给复制"}[mode] + " · " + reason + R)
     width = min(W, max(20, shutil.get_terminal_size().columns - 2))
     print(BORD + "─" * width + R)
+
+
+def run_mode(card, platform):
+    if platform != current_platform() or current_platform() != "win":
+        return "copy", "ibox 目前只在 Windows 本机代为运行命令。"
+    return guard.verdict(card, card_command(card, platform), tools.card_installed(card))
+
+
+def run_card(card, platform, auto=False):
+    """按护栏运行卡片命令。auto=True 时只在「只读、可直接运行」的情况下动作，其余什么也不做。"""
+    command = card_command(card, platform)
+    mode, reason = run_mode(card, platform)
+    if auto and mode != "run":
+        return False
+    if mode == "copy":
+        print(DIM + reason + " 按 c 复制。" + R)
+        return True
+    if mode == "confirm":
+        risk = guard.effective_risk(card, command)
+        print("\n" + RISK_COLOR.get(risk, "") + "将要运行（%s）：" % risk + R)
+        for line in command.splitlines():
+            print("  " + BOLD + line + R)
+        undo = (card.impl(platform) or {}).get("撤销")
+        if undo:
+            print(DIM + "反悔办法：" + undo + R)
+        try:
+            answer = input("键入 y 运行，其他任意键取消 > ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            answer = ""
+        if answer != "y":
+            print("已取消，没有运行。")
+            return True
+    print("\n" + DIM + "正在运行…" + R, flush=True)
+    try:
+        code, output = guard.execute(card, command, confirmed=mode == "confirm")
+    except PermissionError as exc:
+        print(str(exc))
+        return True
+    print(ACCENT + "本机结果" + R + DIM + ("" if code == 0 else "（退出码 %s：命令报告了错误，下面是它的原话）" % code) + R)
+    print(output or DIM + "（没有输出）" + R)
+    return True
+
+
+def show_candidates(found, query):
+    print("\n" + ACCENT + "「%s」可能是下面几件事之一：" % query + R)
+    for i, c in enumerate(found, 1):
+        print("  [%d] %s  %s" % (i, pad(c.title, 30), badges(c)))
+
+
+def show_miss(query, near):
+    print("没找到和「%s」对口的卡，已记进待补清单。" % query)
+    if near:
+        print(DIM + "最接近的几张（不一定对）：" + " / ".join(c.title for c in near) + R)
 
 
 def copy_example(card, platform):
@@ -199,13 +269,13 @@ def list_cards(cards):
         if c.category != cur:
             cur = c.category
             print("\n" + BOLD + category_label(cur) + R)
-        print("  %2d. %s" % (i, c.title))
+        print("  %2d. %s  %s" % (i, pad(c.title, 34), badges(c)))
 
 
 def _menu(action=None):
     if action:
         print(ACCENT + " r " + action[0] + "（查询后回到这张卡）" + R)
-    print(DIM + " c 复制命令  n/p 换卡  t 切换平台" + R)
+    print(DIM + " c 复制命令  r 运行  n/p 换卡  t 切换平台" + R)
     print(DIM + " b/f 回退/前进  / 重新搜索  q 返回" + R)
 
 
@@ -235,6 +305,9 @@ def browse(order, start, ctx):
             handled = k is not None
             if not handled:
                 render(card, platform)
+                if ctx.get("autorun") == card.id and sys.stdout.isatty() and not action:
+                    ctx["autorun"] = None
+                    run_card(card, platform, auto=True)
         if not handled:
             if sys.stdout.isatty():
                 _menu(action)
@@ -270,6 +343,8 @@ def browse(order, start, ctx):
             redraw = True
         elif k == "r" and action:
             action[1]()
+        elif k == "r":
+            run_card(card, platform)
         elif k == "/":
             try:
                 q = input("\n重新搜索（说想做的事）：").strip()
@@ -281,7 +356,7 @@ def browse(order, start, ctx):
                     ctx["platform"] = platform
                     found = ctx["find_commands"](q)
                 else:
-                    found = search.search(ctx["cards"], q, platform, ctx["learned"], ctx["semantic"])
+                    found = search.search(ctx["cards"], q, platform, ctx["learned"])
                 if found:
                     order, idx, hist, future = found, 0, [], []
                     redraw = True
@@ -314,8 +389,6 @@ def opening(ctx):
             print(BORD + "│ " + R + ACCENT + "最近：" + R + DIM + " · ".join(recent) + R)
         if due:
             print(BORD + "│ " + R + ACCENT + "该复习：" + R + DIM + " · ".join(due) + R)
-        if ctx["semantic"] and semantic.available():
-            print(BORD + "│ " + R + DIM + "🧠 语义检索已启用（ollama · %s）" % semantic.model() + R)
         print(BORD + "└" + "─" * W + R)
         print(DIM + "输入想做的事回车搜 · 数字选常用 · 直接回车看全部 · q 退出" + R)
         try:
@@ -339,7 +412,7 @@ def opening(ctx):
             if 0 < n <= len(pinned):
                 browse(pinned, n - 1, ctx)
             continue
-        found = search.search(cards, line, ctx["platform"], ctx["learned"], ctx["semantic"])
+        found = ctx["find_commands"](line) if "find_commands" in ctx else search.search(cards, line, ctx["platform"], ctx["learned"])
         if found:
             browse(found, 0, ctx)
         else:

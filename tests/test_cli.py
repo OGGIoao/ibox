@@ -49,9 +49,6 @@ class CliTests(unittest.TestCase):
         env = patch.dict(os.environ, IBOX_HOME=home.name)
         env.start()
         self.addCleanup(env.stop)
-        semantic = patch("ibox.semantic.available", return_value=False)
-        semantic.start()
-        self.addCleanup(semantic.stop)
 
     def test_windows_home_guides_first_query_and_explains_evidence(self):
         row = {"address": "127.0.0.1", "pid": 8420, "name": "node", "path": r"C:\Example\node.exe"}
@@ -126,7 +123,7 @@ class CliTests(unittest.TestCase):
         self.assertEqual([call.args[0] for call in query.call_args_list], [3000, 3000, 3001, 3002, 3003, 3004])
 
     def test_map_numbered_tools_return_to_map(self):
-        inputs = ["/map", "8", "1", "6", "3000", "0", "", "2", "0", "3", "", "/exit"]
+        inputs = ["/map", "8", "1", "5", "3000", "0", "", "2", "0", "3", "", "/exit"]
         with (
             patch("ibox.cli.current_platform", return_value="win"),
             patch("sys.stdin.isatty", return_value=True),
@@ -156,7 +153,7 @@ class CliTests(unittest.TestCase):
             patch("sys.stdin.isatty", return_value=True),
             redirect_stdout(io.StringIO()) as output,
             patch.object(output, "isatty", return_value=True),
-            patch("builtins.input", side_effect=["", "1", "6", "3000", "0", "", "/exit"]),
+            patch("builtins.input", side_effect=["", "1", "5", "3000", "0", "", "/exit"]),
             patch("ibox.ui.read_key", side_effect=["r", "q"]),
             patch("ibox.cli.query_tcp_listeners", return_value=[]) as query,
         ):
@@ -165,7 +162,7 @@ class CliTests(unittest.TestCase):
         tools = text.split("可用工具", 1)[1].split("输编号打开", 1)[0]
         self.assertIn("[1] 白话查命令", tools)
         self.assertNotIn("/port", tools)
-        self.assertIn("[6] 网络与端口", text)
+        self.assertIn("[5] 网络与端口", text)
         # The query stays below the command; returning no longer repaints the card.
         self.assertEqual(text.count("查看端口被谁占用"), 1)
         self.assertIn("查询后回到这张卡", text)
