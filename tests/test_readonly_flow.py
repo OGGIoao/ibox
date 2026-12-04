@@ -118,10 +118,31 @@ class ReadonlyFlowTests(unittest.TestCase):
                 self.assertFalse(cli._auto_local_query("电脑配置", "win"))
         execute.assert_not_called()
 
-    def test_search_result_is_not_automatically_recorded_as_correct(self):
-        with patch("ibox.cli.search.search", return_value=[object()]), \
+    def test_search_result_is_recorded_only_on_explicit_choice(self):
+        from types import SimpleNamespace
+        from ibox.search import Result
+        a, b = SimpleNamespace(id="a", title="A"), SimpleNamespace(id="b", title="B")
+        for answer, learned in (("", False), ("2", True)):
+            with patch("ibox.cli.search.match", return_value=Result("候选", [a, b])), \
+                    patch("ibox.cli.ui.show_candidates"), \
+                    patch("sys.stdin.isatty", return_value=True), \
+                    patch("sys.stdout.isatty", return_value=True), \
+                    patch("builtins.input", return_value=answer), \
+                    patch("ibox.cli.search.known_words", return_value=set()), \
+                    patch("ibox.cli.state.record_learn") as learn:
+                found = cli._find_commands({"cards": [], "platform": "win", "learned": {}}, "任意说法")
+            self.assertEqual(learn.called, learned, answer)
+            self.assertEqual(found[0].id, "b" if learned else "a")
+
+    def test_miss_is_logged_not_guessed(self):
+        from ibox.search import Result
+        with patch("ibox.cli.search.match", return_value=Result("没有")), \
+                patch("ibox.cli.ui.show_miss"), \
+                patch("ibox.cli.search.log_miss") as log, \
                 patch("ibox.cli.state.record_learn") as learn:
-            cli._find_commands({"cards": [], "platform": "win", "learned": {}, "semantic": False}, "任意说法")
+            found = cli._find_commands({"cards": [], "platform": "win", "learned": {}}, "任意说法")
+        self.assertEqual(found, [])
+        log.assert_called_once_with("任意说法", "win")
         learn.assert_not_called()
 
     def test_cli_copy_copies_full_query_without_running_it(self):
@@ -173,10 +194,12 @@ class CompleteCoverageTests(unittest.TestCase):
         cls.library = [c for path in cards.BUILTIN_DIR.glob("*.md")
                        for c in cards.parse(path.read_text(encoding="utf-8"))]
 
-    def test_every_builtin_has_exactly_one_capability(self):
-        ids = {c.id for c in self.library}
-        self.assertFalse(set(env.QUERY_DETAILS) & set(env.REFERENCE_REASONS))
-        self.assertEqual(ids, set(env.QUERY_DETAILS) | set(env.REFERENCE_REASONS))
+    def test_fixed_queries_belong_to_readonly_builtin_cards(self):
+        by_id = {c.id: c for c in self.library}
+        for task in env.QUERY_DETAILS:
+            with self.subTest(task=task):
+                self.assertIn(task, by_id)
+                self.assertEqual(by_id[task].risk, "只读")
 
     def test_every_readonly_card_runs_through_shared_preview_and_result(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -225,16 +248,16 @@ class CompleteCoverageTests(unittest.TestCase):
                 patch("sys.stdin.isatty",return_value=True), patch("ibox.cli.current_platform",return_value="win"), \
                 patch("ibox.cli.run_readonly_query") as execute:
             for card in self.library:
-                if card.id in env.REFERENCE_REASONS:
+                if card.id not in env.QUERY_DETAILS:
                     self.assertIsNone(cli._query_card(card,"win",{}))
                     ui.render(card,"win")
-                    self.assertIn(env.REFERENCE_REASONS[card.id],output.getvalue())
+                    self.assertRegex(output.getvalue().rsplit(card.title, 1)[1], "r 运行|只给复制")
             self.assertIsNone(cli._query_card(self.library[0],"win",{"automatic_cards":False}))
         execute.assert_not_called()
 
     def test_mixed_cards_include_only_their_read_parts(self):
         params = {"path": str(Path.cwd())}
-        for task in ("services","git-branch","git-stash","git-clone","download-mark"):
+        for task in ("services","git-branch","git-stash","git-remote","download-mark"):
             with self.subTest(task=task):
                 command = env.readonly_command(task, **(params if task != "services" else {}))
                 for forbidden in ("Start-Service", "Stop-Service", "Unblock-File", "git.exe clone", "stash pop", "switch"):

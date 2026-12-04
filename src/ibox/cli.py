@@ -2,9 +2,10 @@
 
   ibox                      开场屏（交互终端）/ 使用说明（非交互）
   ibox <想做的事>           等同 ibox how <想做的事>
-  ibox how <想做的事>       查命令  [-c 复制最佳命令] [-l 列出全部] [--no-ai]
+  ibox how <想做的事>       查命令  [-c 复制最佳命令] [-l 列出全部]
   ibox learn [分类] [--due] 按分类学习 / 复习
-  ibox card check|list|dir  卡库体检 / 列表 / 自定义卡目录
+  ibox card check|list|dir  卡库体检（含七格覆盖）/ 列表 / 自定义卡目录
+  ibox tools [install <id>] 扫描本机开发工具：装了什么、缺什么、怎么装
   ibox port <端口号>        查 Windows 本机的 TCP 监听进程
   --platform mac|win       切换命令卡的展示平台
 """
@@ -14,15 +15,15 @@ import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from ibox import __version__, cards as cardlib, search, state, ui
+from ibox import __version__, cards as cardlib, guard, search, state, tools as toolscan, ui
 from ibox.env import (
     PLATFORMS, PLATFORM_LABEL, config_dir, current_platform, ensure_utf8_stdio, open_output_dir,
     query_tcp_listeners, root_records_dir, run_bundled_tool, set_root_records_dir,
-    readonly_command, run_readonly_query,
-    QUERY_DETAILS, REFERENCE_REASONS, pick_query_path, bundled_tool_command,
+    readonly_command, run_readonly_query, run_shell,
+    QUERY_DETAILS, pick_query_path, bundled_tool_command,
 )
 
-SUBCOMMANDS = ("how", "learn", "card", "port")
+SUBCOMMANDS = ("how", "learn", "card", "port", "tools")
 
 _READONLY_TASKS = {
     "hw-overview": ("查看电脑的基本配置", "读取型号、处理器、内存容量和系统。",
@@ -133,7 +134,7 @@ def _query_info(task):
         return _READONLY_TASKS[task]
     card = next(c for p in sorted(cardlib.BUILTIN_DIR.glob("*.md"))
                 for c in cardlib.parse(p.read_text(encoding="utf-8")) if c.id == task)
-    title = {"services": "查看后台服务状态", "git-branch": "查看 Git 分支", "git-stash": "查看 Git 暂存记录", "git-clone": "查看 Git 远程地址", "download-mark": "查看下载来源标记"}.get(task, card.title)
+    title = {"services": "查看后台服务状态", "git-branch": "查看 Git 分支", "git-stash": "查看 Git 暂存记录", "git-remote": "查看 Git 远程地址", "download-mark": "查看下载来源标记"}.get(task, card.title)
     return title, "执行本次受支持的查看操作。", QUERY_DETAILS[task][1]
 
 
@@ -221,17 +222,20 @@ GUIDE = """ibox %s · 本机排障与命令卡（当前命令卡平台为 %s）
   ibox learn --due            只看该复习的
   ibox card check             卡库体检
   ibox card dir               自定义卡放哪
+  ibox tools                  扫描本机开发工具（缺的给出安装命令）
 
   ibox port 3000              端口查询的兼容快捷入口
 
   --platform mac|win          看另一个平台的做法
-  浏览卡片时：n 下一张 · p 上一张 · c 复制 · t 切换平台 · / 重新搜索 · q 退出
+  浏览卡片时：n 下一张 · p 上一张 · c 复制 · r 运行 · t 切换平台 · / 重新搜索 · q 退出
+  运行规则：只读命令直接运行；会修改电脑的要键入 y；危险命令只给复制
 """
 
 
-def _context(platform, use_semantic=True):
+def _context(platform, use_semantic=False):
+    """use_semantic 已不起作用（语义检索移除），保留参数只为兼容旧调用。"""
     cards = cardlib.load_all()
-    ctx = {"cards": cards, "platform": platform, "semantic": use_semantic,
+    ctx = {"cards": cards, "platform": platform, "semantic": False,
            "learned": state.load()["learned"], "query": ""}
     if current_platform() == "win":
         ctx["actions"] = {(task, "win"): (
@@ -243,16 +247,40 @@ def _context(platform, use_semantic=True):
 
 
 def _find_commands(ctx, question):
+    """大白话 → 卡片。确定：直接给（只读的会自动跑一遍）；候选：列出来让人选；没有：老实说没有。"""
     ctx["query"] = question
     ctx["automatic_cards"] = False
     lookup = "端口被谁占用" if _port_question_value(question) else question
-    found = search.search(ctx["cards"], lookup, ctx["platform"], ctx["learned"], ctx["semantic"])
-    if not found:
-        print("没找到和「%s」相关的命令。" % question)
-        suggestions = search.suggest(ctx["cards"], question)
-        if suggestions:
-            print("你是不是想找：" + " / ".join(c.title for c in suggestions))
+    result = search.match(ctx["cards"], lookup, ctx["platform"], ctx["learned"])
+    interactive = sys.stdin.isatty() and sys.stdout.isatty()
+    if result.tier == "没有":
+        ui.show_miss(question, result.cards)
+        search.log_miss(question, ctx["platform"])
+        return []
+    found = list(result.cards)
+    if result.tier == "确定":
+        ctx["autorun"] = found[0].id
+        return found
+    ui.show_candidates(found, question)
+    if not interactive:
+        print("（非交互终端：下面展示第一项）")
+        return found
+    choice = input("选编号，回车看第一个，q 取消 > ").strip()
+    if choice.lower() == "q":
+        return []
+    if choice.isdecimal() and 1 <= int(choice) <= len(found):
+        picked = found.pop(int(choice) - 1)
+        found.insert(0, picked)
+        # 只有用户明确选了，才把这句说法记成「学到的」
+        state.record_learn(search.normalize(question), picked.id, search.known_words(ctx["cards"]))
     return found
+
+
+def _visible_categories(cards):
+    """工具都没装的包不占分类列表，但卡片照样搜得到。"""
+    hidden = [cat for cat in cardlib.categories(cards)
+              if all(not toolscan.card_installed(c) for c in cards if c.category == cat)]
+    return [cat for cat in cardlib.categories(cards) if cat not in hidden], hidden
 
 
 def _guided_commands(question="", ctx=None):
@@ -265,12 +293,14 @@ def _guided_commands(question="", ctx=None):
             print("这条输入进入命令查阅；下面是用法示例，没有自动运行。")
             ui.browse(found, 0, ctx)
         return
-    categories = cardlib.categories(ctx["cards"])
+    categories, hidden = _visible_categories(ctx["cards"])
     while True:
         print(f"\n{ui.ACCENT}白话查命令{ui.R}")
-        print("例如「磁盘还剩多少」「哪个程序最占内存」。")
+        print("例如「磁盘还剩多少」「git 撤销上一次提交」「docker 占了多少空间」。")
         for number, category in enumerate(categories, 1):
             print(f"  [{number}] {ui.category_label(category)}")
+        if hidden:
+            print(f"  {ui.DIM}未安装（仍可搜索）：{'、'.join(hidden)}{ui.R}")
         choice = input("输入问题或分类编号，回车返回 > ").strip()
         if choice in ("", "0"):
             return
@@ -294,7 +324,7 @@ def _guided_commands(question="", ctx=None):
 
 
 def cmd_how(args, platform):
-    ctx = _context(platform, not args.no_ai)
+    ctx = _context(platform)
     cards = ctx["cards"]
     if args.list:
         ui.list_cards(cards)
@@ -359,11 +389,14 @@ def cmd_learn(args, platform):
     if not args.category:
         seen_total = 0
         print("按分类学习（共 %d 张）\n" % len(cards))
+        cats, hidden = _visible_categories(cards)
         for i, cat in enumerate(cats, 1):
             ids = [c.id for c in cards if c.category == cat]
             seen = sum(1 for x in ids if st["views"].get(x, {}).get("count"))
             seen_total += seen
             print("  %d. %s %s  %d/%d" % (i, ui.pad(cat, 16), "█" * seen + "·" * (len(ids) - seen), seen, len(ids)))
+        if hidden:
+            print("  未安装（仍可搜索）：" + "、".join(hidden))
         print("\n  总进度 %d/%d · 看某一类：ibox learn <分类关键词>" % (seen_total, len(cards)))
         return 0
     cat = _match_category(args.category, cats)
@@ -395,9 +428,62 @@ def cmd_card(args, platform):
             print("  - " + p)
         return 1
     missing = {p: sum(1 for c in cards if not c.impl(p)) for p in PLATFORMS}
+    risks = {r: sum(1 for c in cards if c.risk == r) for r in cardlib.RISKS}
     print("✅ %d 张卡全部合规" % len(cards))
     print("   缺 mac 做法 %d 张 · 缺 win 做法 %d 张" % (missing["mac"], missing["win"]))
+    print("   只读 %d · 修改 %d · 危险 %d" % (risks["只读"], risks["修改"], risks["危险"]))
+    print("\n七格覆盖（%s）：" % " ".join(cardlib.SLOTS))
+    for cat in cardlib.categories(cards):
+        own = [c for c in cards if c.category == cat]
+        have = {c.slot for c in own}
+        row = " ".join(("●" if slot in have else "·") for slot in cardlib.SLOTS)
+        print("   %s %s  %d 张" % (ui.pad(cat, 34), row, len(own)))
     return 0
+
+
+def cmd_tools(args, platform):
+    """扫描本机开发工具。安装命令属于「修改」：完整展示，键入 y 才运行，并记进审计日志。"""
+    rows = toolscan.scan()
+    if args.action == "install":
+        row = next((r for r in rows if r[0].id == args.tool), None)
+        if row is None:
+            print("不认识「%s」。可选：%s" % (args.tool, " ".join(r[0].id for r in rows)))
+            return 2
+        tool, path, version = row
+        hint = tool.win if platform == "win" else tool.mac
+        if path:
+            print("%s 已经装了（%s %s）。" % (tool.name, path, version))
+            return 0
+        if not hint:
+            print("%s 没有可自动执行的安装命令，请按官方说明安装。" % tool.name)
+            return 1
+        print("将要运行（修改）：\n  " + hint)
+        if current_platform() != platform or not (sys.stdin.isatty() and sys.stdout.isatty()):
+            print("非交互终端不会代为安装。请复制上面的命令自己运行。")
+            return 1
+        if input("键入 y 安装，其他任意键取消 > ").strip().lower() != "y":
+            print("已取消，没有安装。")
+            return 0
+        code, output = run_shell(hint, timeout=900)
+        guard.audit("tools:" + tool.id, "修改", hint, code)
+        print(output)
+        return 0 if code == 0 else 1
+    have = [r for r in rows if r[1]]
+    print("本机开发工具：已装 %d / 目录 %d\n" % (len(have), len(rows)))
+    for tool, path, version in rows:
+        mark = ui.ACCENT + "已装" + ui.R if path else ui.DIM + "未装" + ui.R
+        print("  %s %s %s %s" % (mark, ui.pad(tool.name, 18), ui.pad(version or ("" if path else "-"), 16), tool.purpose))
+    absent = [r[0] for r in rows if not r[1] and (r[0].win if platform == "win" else r[0].mac)]
+    if absent:
+        print("\n没装的，需要时这样装（属于「修改」，会先确认）：")
+        for tool in absent:
+            print("  ibox tools install %s   →  %s" % (ui.pad(tool.id, 10), tool.win if platform == "win" else tool.mac))
+    print("\n对应工具的卡片标着 [未安装]，仍然搜得到。")
+    return 0
+
+
+def _guided_scan():
+    cmd_tools(argparse.Namespace(action=None, tool=None), "win")
 
 
 def _parse_port(value):
@@ -597,6 +683,7 @@ def _diagnostics_home():
         "/how": ("1", "白话查命令", "按用途找做法，端口归网络分类", "端口 网络 连接 监听 TCP 内存 磁盘 Git 系统 程序", _guided_commands),
         "/roots": ("2", "根系探测器", "看软件留下的记录", "卸载 自启 安装 快照 残留", _guided_root_probe),
         "/file": ("3", "文件精灵", "看懂文件属性、核对内容", "属性 大小 时间 隐藏 只读 指纹 备份 副本 内容 校验 SHA256", _guided_file_spirit),
+        "/scan": ("4", "本机开发工具", "看装了哪些开发工具、缺什么、怎么装", "扫描 工具 安装 版本 git python node docker", _guided_scan),
     }
     shortcuts = {number: command for command, (number, _, _, _, _) in tools.items()}
     map_labels = {command: f"[{number}] {name}" for command, (number, name, _, _, _) in tools.items()}
@@ -674,7 +761,7 @@ def build_parser():
     how.add_argument("query", nargs="*")
     how.add_argument("-c", "--copy", action="store_true", help="复制最佳命令")
     how.add_argument("-l", "--list", action="store_true", help="列出全部卡片")
-    how.add_argument("--no-ai", action="store_true", help="只用离线检索")
+    how.add_argument("--no-ai", action="store_true", help=argparse.SUPPRESS)  # 兼容旧用法，已无作用
 
     learn = sub.add_parser("learn", parents=[common], help="按分类学习")
     learn.add_argument("category", nargs="?")
@@ -682,6 +769,10 @@ def build_parser():
 
     card = sub.add_parser("card", parents=[common], help="卡库维护")
     card.add_argument("action", choices=("check", "list", "dir"))
+
+    tl = sub.add_parser("tools", parents=[common], help="扫描本机开发工具")
+    tl.add_argument("action", nargs="?", choices=("install",))
+    tl.add_argument("tool", nargs="?")
 
     port = sub.add_parser("port", help="查 Windows 本机的 TCP 监听进程")
     port.add_argument("port", metavar="端口号", type=_parse_port)
@@ -715,7 +806,7 @@ def main(argv=None):
         rest.insert(0, "how")
     args = build_parser().parse_args(rest + plat)
     platform = args.platform or current_platform()
-    handler = {"how": cmd_how, "learn": cmd_learn, "card": cmd_card, "port": cmd_port}[args.cmd]
+    handler = {"how": cmd_how, "learn": cmd_learn, "card": cmd_card, "port": cmd_port, "tools": cmd_tools}[args.cmd]
     try:
         sys.exit(handler(args, platform))
     except KeyboardInterrupt:

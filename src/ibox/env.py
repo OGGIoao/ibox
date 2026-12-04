@@ -94,40 +94,13 @@ QUERY_DETAILS = {
     "git-branch": (("repo",), "分支代表一条改动线；本次只列出，不新建或切换。"),
     "git-stash": (("repo",), "暂存记录保存临时收起的改动；本次只列出，不收起或恢复文件。"),
     "git-diff": (("repo",), "差异展示尚未暂存的具体变化，正文最多显示前 120 行，不运行外部差异工具。"),
-    "git-clone": (("repo",), "这里只查看仓库登记的远程地址，不克隆、下载或修改地址。"),
+    "git-remote": (("repo",), "这里只查看仓库登记的远程地址，不克隆、下载或修改地址。"),
     "port-owner": (("port",), "端口是接收连接的编号；TCP 是一种网络连接方式。未发现监听不能代表其他方式或之后也空闲。"),
     "tailscale": ((), "这里只查看已安装 Tailscale 的连接状态，不登录、连接或修改网络。"),
     "ollama-list": ((), "列出本机 Ollama 服务已有的模型，不下载或加载模型。"),
     "ollama-ps": ((), "查看本机 Ollama 已加载的模型，不新建推理请求。"),
     "ollama-show": (("model",), "读取本机已有模型的结构和参数说明，不运行或下载模型。"),
 }
-
-REFERENCE_REASONS = {
-    "power": "Windows 没有稳定通用的 CPU 温度／功耗读取命令；本次未接硬件监测软件，无法直接取得数据。",
-    "kill-proc": "结束程序会丢失未保存内容，本轮只提供查阅。",
-    "link": "创建链接会修改文件系统，本轮只提供查阅。",
-    "env-var": "修改环境变量会改变程序环境，本轮只提供查阅。",
-    "alias": "创建别名会改变终端行为，本轮只提供查阅。",
-    "reload-profile": "重新载入配置会执行其中的代码，本轮只提供查阅。",
-    "install-app": "安装软件会修改电脑，本轮只提供查阅。",
-    "npm-global": "安装全局包会修改电脑，本轮只提供查阅。",
-    "git-commit": "暂存和提交会修改仓库，本轮只提供查阅。",
-    "git-sync": "拉取和推送涉及修改仓库或远端，本轮只提供查阅。",
-    "ssh": "远程登录属于远程交互，本轮只提供查阅。",
-    "ssh-keygen": "生成密钥会写入文件，本轮只提供查阅。",
-    "ssh-copy-id": "设置免密会修改远端配置，本轮只提供查阅。",
-    "ssh-config": "编辑服务器别名会修改配置，本轮只提供查阅。",
-    "sftp": "文件传输涉及本地或远端写入，本轮只提供查阅。",
-    "scp": "复制文件涉及本地或远端写入，本轮只提供查阅。",
-    "ssh-agent": "加载密钥或启动服务会改变运行状态，本轮只提供查阅。",
-    "ssh-server": "安装或启动远程登录服务会改变系统，本轮只提供查阅。",
-    "ollama-serve": "启动模型服务会改变运行状态，本轮只提供查阅。",
-    "ollama-pull": "下载模型会写入磁盘，本轮只提供查阅。",
-    "ollama-run": "模型对话会加载模型并消耗资源，本轮只提供查阅。",
-    "ollama-rm": "删除模型会移除文件，本轮只提供查阅。",
-    "ollama-embed": "向量化会加载模型并进行推理，不属于本轮只读状态查询。",
-}
-
 
 def query_capability(task):
     return "query" if task in QUERY_DETAILS else "reference"
@@ -300,7 +273,7 @@ if (!(Test-Path -LiteralPath $queryPath)) { '配置文件尚不存在：'+$query
     if task.startswith("git-") and task in QUERY_DETAILS:
         flags = {
             "git-status": "status --short", "git-log": "log --oneline -10", "git-branch": "branch --list",
-            "git-stash": "stash list", "git-diff": "diff --no-ext-diff --no-textconv --no-color", "git-clone": "remote -v",
+            "git-stash": "stash list", "git-diff": "diff --no-ext-diff --no-textconv --no-color", "git-remote": "remote -v",
         }
         prefix += "$env:GIT_OPTIONAL_LOCKS = '0'\n"
         body = "$lines=@(& git.exe -c core.fsmonitor=false -c core.quotePath=false --no-pager -C $queryPath " + flags[task] + ")\nif ($LASTEXITCODE -ne 0) { throw 'Git 未能读取这个仓库，请确认选择的位置。' }\nif ($lines.Count) { $lines | Select-Object -First 120; if ($lines.Count -gt 120) { '这里只显示前 120 行。' } } else { '本次查询没有对应记录。' }"
@@ -377,6 +350,48 @@ def run_readonly_query(task, port=None, drive=None, path=None, name=None, patter
     if not output:
         raise RuntimeError("Windows 没有返回可显示的信息，不能据此判断本机状态。")
     return output
+
+
+_RUN_ENV = {"GIT_PAGER": "cat", "PAGER": "cat", "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0",
+            "NO_COLOR": "1", "TERM": "dumb", "PYTHONIOENCODING": "utf-8", "CLICOLOR": "0",
+            "WSL_UTF8": "1"}  # wsl.exe 默认输出 UTF-16，会显示成 N A M E
+
+
+def run_shell(command, timeout=20):
+    """运行一条已经过 guard 闸门的命令，返回 (退出码, 输出)。
+
+    Windows 用系统自带的 Windows PowerShell 5.1（-NoProfile，不受个人配置影响）；
+    其他系统用 /bin/sh。标准输入接空设备、关掉分页器和颜色，避免命令停下来等人。
+    """
+    env = dict(os.environ, **_RUN_ENV)
+    if current_platform() == "win":
+        script = ("[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)\n"
+                  "$OutputEncoding = [Console]::OutputEncoding\n" + command +
+                  "\n$ibox_ok = $?; if ($LASTEXITCODE) { exit $LASTEXITCODE }; if (-not $ibox_ok) { exit 1 }")
+        args = [_windows_powershell(), "-NoProfile", "-NonInteractive", "-Command", script]
+    else:
+        args = ["/bin/sh", "-c", command]
+    try:
+        result = subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8",
+                                errors="replace", timeout=timeout, env=env)
+    except subprocess.TimeoutExpired:
+        return 124, "超过 %d 秒还没有结束，已经停止。" % timeout
+    except OSError as exc:
+        return 127, "无法启动终端：%s" % exc
+    output = result.stdout.rstrip()
+    if result.stderr.strip():
+        output = (output + "\n" if output else "") + result.stderr.rstrip()
+    return result.returncode, output
+
+
+def which(name):
+    """工具探测：找得到返回完整路径，否则 None。结果按进程缓存。"""
+    if name not in _WHICH:
+        _WHICH[name] = shutil.which(name)
+    return _WHICH[name]
+
+
+_WHICH = {}
 
 
 def config_dir():
