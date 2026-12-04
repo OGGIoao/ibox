@@ -29,7 +29,7 @@
 
 从 [Probe.ps1](../../src/ibox/data/tools/root-probe/src/Probe.ps1) 进入，[Collect-Footprints.ps1](../../src/ibox/data/tools/root-probe/src/Collect-Footprints.ps1) 读取 Windows 登记与文件线索。[Render-Report.ps1](../../src/ibox/data/tools/root-probe/src/Render-Report.ps1) 将结果写入用户选择的报告目录。
 
-报告中的 [probe.js](../../src/ibox/data/tools/root-probe/src/probe.js) 根据名称、路径和签名等线索归类，`diffSnapshots` 比较快照，`drawRootMap` 绘制根系图。报告只描述扫描范围内的观察，归属判断与实际存在的记录需要分别核对。
+报告中的 [probe.js](../../src/ibox/data/tools/root-probe/src/probe.js) 按签名、安装目录和整词名称认亲，给出风险、命令和清理路线，`diffSnapshots` 比较快照；[report.js](../../src/ibox/data/tools/root-probe/src/report.js) 绘制分层根系图和逐条档案。报告只描述扫描范围内的观察，归属判断与实际存在的记录需要分别核对。逐段原理、真实误判与修法见[根系探测器源码讲解](root-probe/index.html)。
 
 操作入口与结果解释见[根系探测器使用说明](../guide.md#根系探测器)。当前脚本与本文在 iBox 一起维护。
 
